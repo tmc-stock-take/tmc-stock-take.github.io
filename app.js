@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.26: newest successful scans first; stock take matching unchanged. */
+/* TMC Stock Take V1.3.28: newest successful scans first; stock take matching unchanged. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -660,18 +660,26 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  for(const id of ['quickRacking','quickRow'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('quickConfirmPosition').click()}});
  $('actualWarehouse').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('confirmPosition').click()}});
  $('actualLocation').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();$('confirmPosition').click()}});
- // Standard QR labels have six pipe-separated fields ending in a three-decimal KG weight.
- // Submit synchronously on the input event that completes that format, without a delay.
- // Nonstandard formats require scanner Enter or the manual button: no safe way to
- // determine the final character of arbitrary keyboard-wedge input without a terminator.
+ // A keyboard-wedge scanner may transmit a net weight with 3 or 6 decimal places.
+ // The exact-length rule prevents a 6-decimal QR from being saved after only 3 digits.
+ // No debounce/timer is used. A terminator Enter remains an immediate fallback.
  const scanInput=$('scanInput');
+ const precisionSelect=$('scannerWeightPrecision');
+ const precisionStorageKey='tmc-scanner-weight-precision-v1328';
+ try{const saved=localStorage.getItem(precisionStorageKey);if(['auto','3','6'].includes(saved))precisionSelect.value=saved}catch(_){}
+ precisionSelect.addEventListener('change',()=>{try{localStorage.setItem(precisionStorageKey,precisionSelect.value)}catch(_){};scanInput.focus({preventScroll:true})});
  let scannerSubmitting=false;
  const completeScannerQR=value=>{
    const parts=String(value).trim().split('|').map(x=>x.trim());
    if(parts.length!==6||parts.some(x=>!x))return false;
-   // A partially transmitted numeric weight is also parseable; requiring the
-   // standard three decimal digits prevents premature submission.
-   if(!/^\d+\.\d{3}$/.test(parts[5]))return false;
+   const weight=parts[5];
+   let digits=precisionSelect.value;
+   if(digits==='auto'){
+     // Lightweight labels such as .169456 or 0.169456 normally carry 6 decimals.
+     // Other legacy labels such as 190.300 normally carry 3 decimals.
+     digits=/^(?:0)?\./.test(weight)?'6':'3';
+   }
+   if(digits==='6'?!/^(?:\d+)?\.\d{6}$/.test(weight):!/^(?:\d+)?\.\d{3}$/.test(weight))return false;
    try{parseScan(value);return true}catch(_){return false}
  };
  const submitScannerInput=async(force=false)=>{
