@@ -188,25 +188,25 @@ Excel 直接导出为单一 `.xlsx`，仍含 7 张工作表；料号文本格式
 - 没有修改 ERP 匹配规则、扫描数据结构、Supabase、Excel 导出或数据库。
 
 
-## V1.3.28 — English language fixes
+## V1.3.29 — English language fixes
 - English mode: localized footer, multiple warehouse placeholder, ERP verification failure detail, and dynamic scan notices.
 - Chinese mode unchanged; imported ERP values are not translated.
 - Stock take validation, QR recognition, sorting, Supabase and Excel data logic unchanged.
 - No Supabase SQL changes required.
 
-V1.3.28: Scan History adds No ERP Match and Quantity Mismatch filters; no changes to counting logic or stored data.
+V1.3.29: Scan History adds No ERP Match and Quantity Mismatch filters; no changes to counting logic or stored data.
 
 
-## V1.3.28 — Latest completed scan first
+## V1.3.29 — Latest completed scan first
 
 ERP Inventory Reconciliation now sorts the latest successfully counted Complete row first, the previous Complete row second, followed by remaining Complete rows, then not-counted items. Original ERP order is retained among not-counted items. This is a display-only sort based on recorded scan order (including Supabase synchronization); ERP matching, weights, scan history, and exports are not changed.
 
 
-## V1.3.28
+## V1.3.29
 扫码页面默认隐藏 ERP × Actual Locations (QR for ID only) 详细比对面板；仍保留扫码状态提示、ERP 数量匹配、异常记录、扫描历史、云端同步和 Excel 导出。无需更改 Supabase 数据库。
 
 
-## V1.3.28 平板扫码枪自动提交修正
+## V1.3.29 平板扫码枪自动提交修正
 
 - 扫码盘点增加「扫码净重位数」选项：自动识别、3 位小数、6 位小数。
 - 自动识别模式：`.169456` 或 `0.169456` 等小重量格式按六位小数完整输入后立即提交，`190.300` 类标准格式按三位小数提交。
@@ -214,3 +214,10 @@ ERP Inventory Reconciliation now sorts the latest successfully counted Complete 
 - 如果扫描枪设置了回车后缀，完整输入后按回车立即提交，无需延迟。
 - 净重位数设置仅保存在当前设备，不影响库存、盘点记录或 Supabase。
 - 不同精度不能单靠键盘输入内容安全地自动判断最后一个字符，混用扫码格式时应正确选择模式或开启扫描枪的回车后缀。
+
+
+## V1.3.29 Excel 导出更新
+- Excel 只保留 Summary、Reconciliation、ScanHistory 和 Exceptions 四个工作表。
+- 移除 LocationVariance、ActualLocations、LocationDetails 三个工作表。
+- ScanHistory 和 Exceptions 增加品名 Description、規格 Spec、批號 Lot。品名与规格从 ERP 记录核对取得，如无法唯一确认则保留空白。
+- 不修改 ERP 核对、扫码结果、Supabase 云端同步或本地数据。
