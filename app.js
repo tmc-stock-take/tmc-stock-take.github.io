@@ -475,7 +475,7 @@ function statusInfo(k){let st={done:['完成','ok'],pending:['未盘点','wait']
 function pill(k){let [label,cl]=statusInfo(k);return '<span class="pill '+cl+'">'+label+'</span>'}
 // V1.3.34: sortable column headers (view-only; never modifies stored scans).
 const inventorySortFields=['status','part','name','spec','warehouse','location','lot','quantity','scanned','difference','count'];
-const historySortFields=['at','scanStatus','label','part','warehouse','location','actualWarehouse','actualLocation','manualRacking','manualRow','erpWarehouse','erpLocation','erpLot','weight',null];
+const historySortFields=['at','scanStatus','label','part','name','spec','warehouse','location','actualWarehouse','actualLocation','manualRacking','manualRow','erpWarehouse','erpLocation','erpLot','weight',null];
 const sortableNumeric=new Set(['quantity','scanned','difference','count','weight']);
 const sortCollator=new Intl.Collator(undefined,{sensitivity:'base',numeric:true});
 function sortByColumn(rows,sort,getValue){
@@ -550,10 +550,20 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
   if(histFilter==='quantity_mismatch')return isQuantityMismatch(h);
   return true;
  }).slice().reverse();
- if(historySort.column)history=sortByColumn(history,historySort,(h,k)=>k==='scanStatus'?recordStatus(h)[0]:k==='erpLot'?(h.erpLot??h.lot):h[k]);
+ const erpRecordByKey=new Map(state.inventory.map(r=>[keyOf(r),r]));
+ const erpByPartLot=new Map();
+ for(const row of state.inventory){const k=cleanCode(row.part)+'|'+cleanCode(row.lot);if(!erpByPartLot.has(k))erpByPartLot.set(k,[]);erpByPartLot.get(k).push(row)}
+ function historyERPDetails(h){
+  const exact=erpRecordByKey.get(countedKey(h));
+  if(exact)return exact;
+  // No guessing for ambiguous matches. Blank ERP lots may be mapped to a QR lot by a saved ERP row key.
+  const candidates=erpByPartLot.get(cleanCode(h.part)+'|'+cleanCode(h.erpLot??h.lot))||[];
+  return candidates.length===1?candidates[0]:null;
+ }
+ if(historySort.column)history=sortByColumn(history,historySort,(h,k)=>k==='scanStatus'?recordStatus(h)[0]:k==='erpLot'?(h.erpLot??h.lot):k==='name'||k==='spec'?(historyERPDetails(h)?.[k]||''):h[k]);
  const qtyChecks=historicalQuantityChecks(),historyCheckMap=new Map(state.history.map((r,i)=>[r.id,qtyChecks[i]]));
  $('historySummary').textContent=history.length+' 笔记录';
- $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="15" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
+ $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td class="namecol">'+safe(historyERPDetails(h)?.name||'—')+'</td><td class="namecol">'+safe(historyERPDetails(h)?.spec||'—')+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="17" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
  if(history.length>500)$('historySummary').textContent+='（仅显示最新 500 笔，导出包含全部）';
  updateSortHeaders();
 }

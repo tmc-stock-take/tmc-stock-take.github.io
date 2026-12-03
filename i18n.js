@@ -1,10 +1,11 @@
-/* Stock Take V1.3.34: complete English UI and messages. Imported ERP values remain unchanged. */
+/* Stock Take V1.3.35: complete English UI and messages. Imported ERP values remain unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
 let lang='zh';
 try{lang=localStorage.getItem(KEY)==='en'?'en':'zh';}catch(_){}
 const raw = [
+['规格 Specification','Specification'],
 ['点击按此栏排序，再点一次反向排序','Click to sort this column; click again to reverse'],
 
 ['无批号','No Lot'],['未找到有效资料：请检查品名、料号、仓库、储位和数量。批号可以留空。','No valid rows found. Check Description, Part No., Warehouse, Location and Quantity. Lot No. may be empty.'],['未辨识到 ERP 栏位。请检查报表标题是否包含料号、仓库、储位及库存数量','ERP columns were not detected. Check that the headers include Part No., Warehouse, Location and Stock Quantity.'],['批號 Lot (ERP)','Lot No. (ERP)'],['QR Lot (reference)','QR Lot (reference)'],
@@ -14,9 +15,9 @@ const raw = [
 ['六位小数 / 6 decimals','6 decimal places'],
 ['ERP 无匹配','No ERP Match'],
 ['数量不符','Quantity Mismatch'],
-// V1.3.34: English fixes plus UI cleanup controls.
+// V1.3.35: English fixes plus UI cleanup controls.
 ["例如 A001, B002, L002","e.g. A001, B002, L002"],
-["TMC Stock Take V1.3.34 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.34 · Local mode stores data only on this device; after cloud sign-in, ERP and scan records are stored in Supabase · Export Excel/JSON backups regularly"],
+["TMC Stock Take V1.3.35 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.35 · Local mode stores data only on this device; after cloud sign-in, ERP and scan records are stored in Supabase · Export Excel/JSON backups regularly"],
 ["上传的 ERP 报表找不到料号 ","Part No. not found in the imported ERP report: "],
 [" / 批号 "," / Lot No. "],
 ["；本次未盘点。","; this scan was not counted."],

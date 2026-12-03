@@ -6,7 +6,7 @@
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/>
 <meta content="#102642" name="theme-color"/>
 <meta content="TMC Warehouse Stock Take — ERP import, QR scan and reconciliation, offline ready." name="description"/>
-<link href="manifest.webmanifest?v=1326" rel="manifest"/>
+<link href="manifest.webmanifest?v=1335" rel="manifest"/>
 <link href="favicon-64.png" rel="icon" sizes="64x64" type="image/png"/>
 <link href="apple-touch-icon.png" rel="apple-touch-icon" sizes="180x180"/>
 <title>TMC Stock Take | Warehouse Inventory</title>
@@ -48,7 +48,7 @@
     .statusbox strong{display:block;font-size:14px}.tip{border-left:3px solid #3891cc;background:#f3f9fe;padding:9px 12px;margin-top:12px;color:#47637e;border-radius:0 8px 8px 0;font-size:12px;line-height:1.65}
     .tablesection{margin-top:16px}.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:13px}.filters input{width:240px;max-width:100%}.filters select{width:auto;max-width:100%}
     .scrolltable{width:100%;overflow:auto;border:1px solid #e4eaf0;border-radius:10px}.data-table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px;text-align:left}.data-table th{background:#f4f7fb;color:#526880;font-weight:750;border-bottom:1px solid #e0e7ef;padding:11px 10px;position:sticky;top:0}.data-table td{border-bottom:1px solid #ecf0f5;padding:9px 10px;vertical-align:middle}.data-table tr:last-child td{border-bottom:0}.data-table tr:hover td{background:#f7fbff}.data-table .namecol{max-width:240px;white-space:normal;min-width:165px}.data-table .num{text-align:right;font-variant-numeric:tabular-nums}
-    /* V1.3.34: touch-friendly sortable column headers. */
+    /* V1.3.35: touch-friendly sortable column headers. */
     .data-table thead th[data-sort-key]{cursor:pointer;padding-right:23px;position:sticky;user-select:none;touch-action:manipulation}
     .data-table thead th[data-sort-key]::after{content:'⇅';position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:11px;color:#8ba0b4}
     .data-table thead th[data-sort-key][aria-sort="ascending"]::after{content:'▲';color:#126ba6}
@@ -81,7 +81,7 @@
     .position-flags{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0 0}.position-flags span{padding:5px 8px;border-radius:7px;font-size:12px;font-weight:650}.flag-yes{color:#076954;background:#e6f7ed}.flag-no{color:#9e3442;background:#ffeaed}
     .position-notice{padding:11px 12px;margin-top:12px;background:#edf5fd;color:#315c83;border-radius:10px;font-size:13px;line-height:1.55}
     .position-notice.active{background:#e8f9f3;color:#0b7b64}.position-notice.dirty{background:#fff4dd;color:#966019}
-    /* V1.3.34: hide the ERP x Actual Locations comparison panel visually; preserve all matching logic and scan alerts. */
+    /* V1.3.35: hide the ERP x Actual Locations comparison panel visually; preserve all matching logic and scan alerts. */
     #scanComparison{display:none !important}
     .comparison-panel{margin-top:12px;border:1px solid #d8e3ed;border-radius:11px;padding:12px;background:#fafcfe}
     .comparison-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}.comparison-title{font-weight:750;font-size:13px;margin:0}.comparison-panel .data-table{font-size:12px}.comparison-panel .data-table th{position:static}.recon-actions{margin-bottom:13px}.recon-actions .buttons{justify-content:flex-end}.comparison-hide-btn{margin-left:auto}
@@ -146,10 +146,27 @@
 @media(max-width:370px){.quick-position-summary{grid-template-columns:1fr}.quick-edit-grid{grid-template-columns:1fr}}
 /* V1.3.19: hide only the eight screenshot-marked informational blocks; keep all handlers and scan alerts. */
 .v1314-hide-help{display:none !important}
+
+/* V1.3.35: The scan summary stays below the top navigation while the remainder of the scan page scrolls. */
+#page-scan .scan-sticky-summary{position:sticky;top:79px;z-index:30;background:#f3f6fa;padding:9px 0 3px;box-shadow:0 6px 12px rgba(18,43,71,.055)}
+#page-scan .scan-sticky-summary .page-heading{margin-bottom:11px}
+#page-scan .scan-sticky-summary .metrics{margin-bottom:6px}
+@media(max-width:760px){
+ #page-scan .scan-sticky-summary{top:0;padding:5px 0 2px}
+ #page-scan .scan-sticky-summary .page-heading{margin-bottom:3px}
+ #page-scan .scan-sticky-summary .page-heading h2{font-size:14px}
+ #page-scan .scan-sticky-summary .page-heading .muted{display:none}
+ #page-scan .scan-sticky-summary .metrics{display:flex;overflow-x:auto;gap:6px;scrollbar-width:thin;padding-bottom:3px}
+ #page-scan .scan-sticky-summary .metrics .card{min-width:117px;flex:0 0 117px;padding:8px 10px}
+ #page-scan .scan-sticky-summary .metric-value{font-size:21px;margin-top:2px}
+ #page-scan .scan-sticky-summary .metric-label{font-size:10px;white-space:normal}
+ #page-scan .scan-sticky-summary .metric-note{display:none}
+}
+@media(min-width:761px) and (max-width:1050px){#page-scan .scan-sticky-summary .metrics{grid-template-columns:repeat(5,minmax(0,1fr))}#page-scan .scan-sticky-summary .metrics .card{padding:11px}#page-scan .scan-sticky-summary .metric-label{white-space:normal}#page-scan .scan-sticky-summary .metric-value{font-size:24px}}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="brand"><img alt="TMC Stock Take" src="icon-192.png"/><div><strong>TMC STOCK TAKE</strong><small>ERP × Physical Location · V1.3.34</small></div></div><div class="toplinks"><label class="lang-wrap" for="languageSelect"><span>🌐</span><select aria-label="Language / 语言" id="languageSelect"><option value="zh">中文</option><option value="en">English</option></select></label><span class="version">LOCAL / CLOUD SYNC</span><button class="btn small-btn" hidden="" id="installBtn">⬇ 安装 App</button></div></header>
+<header class="topbar"><div class="brand"><img alt="TMC Stock Take" src="icon-192.png"/><div><strong>TMC STOCK TAKE</strong><small>ERP × Physical Location · V1.3.35</small></div></div><div class="toplinks"><label class="lang-wrap" for="languageSelect"><span>🌐</span><select aria-label="Language / 语言" id="languageSelect"><option value="zh">中文</option><option value="en">English</option></select></label><span class="version">LOCAL / CLOUD SYNC</span><button class="btn small-btn" hidden="" id="installBtn">⬇ 安装 App</button></div></header>
 <main class="wrap">
 
 
@@ -202,7 +219,7 @@
 </div>
 <div class="v1314-hide-help position-notice" id="positionNotice">可同时记录多个实际储位。必须先确认整组位置再扫描；更换储位后重新确认。</div>
 <div class="v1314-hide-help tip">只比对 <b>ERP 仓库/储位</b> 与 <b>实际仓库/储位</b>。QR 标签仓库/储位可能是旧位置，仅保存作参考，不影响盘点计重。实际有多个储位时整组保存、重量只计一次，但不能自动指定到其中某一个储位。</div>
-</section></section><div class="page-next"><span class="muted">已确认 ERP 和实际位置？下一步开始扫描标签。</span><button class="btn primary" data-go-page="scan" type="button">开始扫码 / Start Scanning</button></div></section><section aria-labelledby="tab-scan" class="app-page" hidden="" id="page-scan" role="tabpanel"><div class="page-heading"><h2>扫码与 ERP 盘点比对</h2><p class="muted">扫描 QR 并实时查看盘点进度与 ERP 数量</p></div>
+</section></section><div class="page-next"><span class="muted">已确认 ERP 和实际位置？下一步开始扫描标签。</span><button class="btn primary" data-go-page="scan" type="button">开始扫码 / Start Scanning</button></div></section><section aria-labelledby="tab-scan" class="app-page" hidden="" id="page-scan" role="tabpanel"><div class="scan-sticky-summary"><div class="page-heading"><h2>扫码与 ERP 盘点比对</h2><p class="muted">扫描 QR 并实时查看盘点进度与 ERP 数量</p></div>
 <!-- 实时盘点统计：扫描时随 ERP 导入及扫描记录自动更新 -->
 <section aria-label="盘点总览" class="metrics">
 <div class="card"><div class="metric-label">ERP 库存项目</div><div class="metric-value" id="countTotal">0</div><div class="metric-note">Unique inventory lines</div></div>
@@ -210,7 +227,7 @@
 <div class="card"><div class="metric-label">待盘点 / 未符合</div><div class="metric-value amber-text" id="countPending">0</div><div class="metric-note">No exact one-label match yet</div></div>
 <div class="card"><div class="metric-label">异常 / 数量超出</div><div class="metric-value red-text" id="countIssues">0</div><div class="metric-note">Mismatch scans / location variances</div></div>
 <div class="card"><div class="metric-label">已盘点标签</div><div class="metric-value" id="countScans">0</div><div class="metric-note">Counted labels · Includes location variances</div></div>
-</section>
+</section></div>
 <section class="card quick-switch-card" aria-labelledby="quickSwitchHeading" id="quickSwitchCard">
 <div class="section-head quick-switch-header"><div><h2 id="quickSwitchHeading">↔ 快速切换 Racking / Row</h2><p class="muted">同一个 Warehouse / Location 下换货架或排位，不需要返回 ERP 导入</p></div><span class="pill wait" id="quickSwitchBadge">尚未确认位置</span></div>
 <div class="quick-position-summary"><div><span>Actual Warehouse</span><strong id="quickWarehouse">—</strong></div><div><span>Actual Location</span><strong id="quickLocation">—</strong></div></div>
@@ -226,7 +243,7 @@
 <div class="buttons" style="margin-top:9px"><label class="btn" for="photoInput">从照片读取 QR</label><input accept="image/*" id="photoInput" style="display:none" type="file"/><button class="btn" id="demoScanBtn">试扫示例标签</button><button class="btn danger" id="undoBtn">撤销上一笔</button></div>
 <div class="v1314-hide-help tip">严格对照已上传 ERP：一张 QR 标签按料号找到 ERP 品名，批号与该笔库存数量必须相符才算完成。不同标签净重<strong>不累计</strong>；旧 QR 仓库、储位仅作参考。</div><div class="statusbox" id="scanStatus" role="status"><strong>准备就绪</strong>请先导入 ERP 报表，并确认实际盘点位置。</div><div aria-live="polite" class="erp-choice hide" id="erpChoicePanel"></div><div aria-live="polite" class="comparison-panel hide" id="scanComparison"></div>
 <div class="v1314-hide-help tip">示例 QR：<code>NO.009998|L002|3A1-113|20260617|5899951013108|190.300</code>。相机需要 HTTPS（例如 GitHub Pages）或 localhost；若浏览器不支持 QR 相机识别，可以使用 2D 扫描枪或手动输入。</div>
-</div></div><section class="card tablesection"><div class="section-head"><div><h2>④ ERP 盘点比对 / Inventory Reconciliation</h2><p class="muted">逐笔显示 ERP 库存数量与独立标签重量；不累计</p></div></div><div class="filters"><input id="searchInventory" placeholder="搜索料号 / 批号 / 储位 / 品名" type="text"/><select aria-label="状态筛选" id="statusFilter"><option value="all">全部状态</option><option value="done">已完成</option><option value="pending">待盘点</option><option value="short">数量不足</option><option value="over">数量超出</option></select><span class="muted" id="tableSummary">0 项记录</span></div><div class="recon-actions"><div class="buttons"><button class="btn small-btn" id="showDiscrepancy">只看差异</button><button class="btn small-btn" id="showAllRows">显示全部</button><button class="btn small-btn" id="toggleRecon">隐藏</button></div></div><div class="scrolltable" id="reconTableWrap"><table class="data-table"><thead><tr><th>状态</th><th>料号 Part No.</th><th>品名 Description</th><th>规格</th><th>仓库</th><th>储位</th><th>批号</th><th class="num">ERP 数量</th><th class="num">扫描重量</th><th class="num">差异 (实-账)</th><th>标签数</th></tr></thead><tbody id="inventoryBody"><tr><td class="blank" colspan="11">请先导入报表</td></tr></tbody></table></div></section></section><section aria-labelledby="tab-history" class="app-page" hidden="" id="page-history" role="tabpanel"><div class="page-heading"><h2>扫描记录</h2><p class="muted">查看标签记录与异常，必要时删除错误扫描</p></div><section class="card tablesection"><div class="section-head"><div><h2>⑤ 扫描记录 / Scan History</h2><p class="muted">保存每个标签编号、重量、时间与异常原因</p></div><button class="btn danger small-btn" id="clearScans">清空扫描记录</button></div><div class="filters"><select aria-label="扫描记录筛选" id="historyFilter"><option value="all">全部扫描</option><option value="accepted">有效扫描</option><option value="exception">异常 / 重复</option><option value="no_erp">ERP 无匹配</option><option value="quantity_mismatch">数量不符</option></select><span class="muted" id="historySummary">0 笔记录</span></div><div class="scrolltable"><table class="data-table"><thead><tr><th>扫描时间</th><th>结果</th><th>Label No.</th><th>料号</th><th>标签仓库</th><th>标签储位</th><th>实际仓库</th><th>实际储位</th><th>Racking (手动)</th><th>Row (手动)</th><th>ERP 仓库</th><th>ERP 储位</th><th>批号</th><th class="num">净重 KG</th><th>操作</th></tr></thead><tbody id="historyBody"><tr><td class="blank" colspan="15">暂无扫描记录</td></tr></tbody></table></div></section></section><section aria-labelledby="tab-settings" class="app-page" hidden="" id="page-settings" role="tabpanel"><div class="page-heading"><h2>扫码声音设置</h2><p class="muted">调整扫描提示音、音效与音量</p></div><section class="card settings-card"><div class="section-head"><h2>扫码提示音 / Beep sound</h2></div><div class="sound-settings">
+</div></div><section class="card tablesection"><div class="section-head"><div><h2>④ ERP 盘点比对 / Inventory Reconciliation</h2><p class="muted">逐笔显示 ERP 库存数量与独立标签重量；不累计</p></div></div><div class="filters"><input id="searchInventory" placeholder="搜索料号 / 批号 / 储位 / 品名" type="text"/><select aria-label="状态筛选" id="statusFilter"><option value="all">全部状态</option><option value="done">已完成</option><option value="pending">待盘点</option><option value="short">数量不足</option><option value="over">数量超出</option></select><span class="muted" id="tableSummary">0 项记录</span></div><div class="recon-actions"><div class="buttons"><button class="btn small-btn" id="showDiscrepancy">只看差异</button><button class="btn small-btn" id="showAllRows">显示全部</button><button class="btn small-btn" id="toggleRecon">隐藏</button></div></div><div class="scrolltable" id="reconTableWrap"><table class="data-table"><thead><tr><th>状态</th><th>料号 Part No.</th><th>品名 Description</th><th>规格</th><th>仓库</th><th>储位</th><th>批号</th><th class="num">ERP 数量</th><th class="num">扫描重量</th><th class="num">差异 (实-账)</th><th>标签数</th></tr></thead><tbody id="inventoryBody"><tr><td class="blank" colspan="11">请先导入报表</td></tr></tbody></table></div></section></section><section aria-labelledby="tab-history" class="app-page" hidden="" id="page-history" role="tabpanel"><div class="page-heading"><h2>扫描记录</h2><p class="muted">查看标签记录与异常，必要时删除错误扫描</p></div><section class="card tablesection"><div class="section-head"><div><h2>⑤ 扫描记录 / Scan History</h2><p class="muted">保存每个标签编号、重量、时间与异常原因</p></div><button class="btn danger small-btn" id="clearScans">清空扫描记录</button></div><div class="filters"><select aria-label="扫描记录筛选" id="historyFilter"><option value="all">全部扫描</option><option value="accepted">有效扫描</option><option value="exception">异常 / 重复</option><option value="no_erp">ERP 无匹配</option><option value="quantity_mismatch">数量不符</option></select><span class="muted" id="historySummary">0 笔记录</span></div><div class="scrolltable"><table class="data-table"><thead><tr><th>扫描时间</th><th>结果</th><th>Label No.</th><th>料号</th><th>品名 Description</th><th>规格 Specification</th><th>标签仓库</th><th>标签储位</th><th>实际仓库</th><th>实际储位</th><th>Racking (手动)</th><th>Row (手动)</th><th>ERP 仓库</th><th>ERP 储位</th><th>批号</th><th class="num">净重 KG</th><th>操作</th></tr></thead><tbody id="historyBody"><tr><td class="blank" colspan="17">暂无扫描记录</td></tr></tbody></table></div></section></section><section aria-labelledby="tab-settings" class="app-page" hidden="" id="page-settings" role="tabpanel"><div class="page-heading"><h2>扫码声音设置</h2><p class="muted">调整扫描提示音、音效与音量</p></div><section class="card settings-card"><div class="section-head"><h2>扫码提示音 / Beep sound</h2></div><div class="sound-settings">
 <div class="sound-controls"><label for="soundEnabled"><input checked="" id="soundEnabled" type="checkbox"/> <span>扫码提示音 / Beep sound</span></label><span class="muted">成功、位置差异、重复和错误分别提示</span></div>
 <div class="sound-options">
 <label for="soundStyle">音效风格 / Beep style
@@ -240,10 +257,10 @@
 </label>
 <button class="btn small-btn" id="soundTestBtn" type="button">♫ 试听 / Test</button>
 </div>
-</div><p class="muted settings-tip">声音设置只影响当前设备。手机静音或媒体音量过低时，可能听不到提示音。</p><button class="btn" data-go-page="scan" type="button">← 返回扫码 / Back to Scan</button></section></section><div class="foot">TMC Stock Take V1.3.34 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份<br/>本机模式数据不会自动同步到云端；云端模式必须联网，扫描保存失败时请重新扫描。旧版位置异常记录不会自动转为已盘点，需重新扫描或核查。</div></main><div class="toast" id="toast" role="alert"></div>
-<script src="vendor/jszip.min.js"></script><script src="i18n.js?v=1334"></script>
+</div><p class="muted settings-tip">声音设置只影响当前设备。手机静音或媒体音量过低时，可能听不到提示音。</p><button class="btn" data-go-page="scan" type="button">← 返回扫码 / Back to Scan</button></section></section><div class="foot">TMC Stock Take V1.3.35 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份<br/>本机模式数据不会自动同步到云端；云端模式必须联网，扫描保存失败时请重新扫描。旧版位置异常记录不会自动转为已盘点，需重新扫描或核查。</div></main><div class="toast" id="toast" role="alert"></div>
+<script src="vendor/jszip.min.js"></script><script src="i18n.js?v=1335"></script>
 <script src="cloud-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="cloud.js"></script><script src="sound.js?v=1334"></script><script defer="" src="app.js?v=1334"></script>
-<script src="tabs.js?v=1334" defer></script>
+<script src="cloud.js"></script><script src="sound.js?v=1335"></script><script defer="" src="app.js?v=1335"></script>
+<script src="tabs.js?v=1335" defer></script>
 </body></html>
