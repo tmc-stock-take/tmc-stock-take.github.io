@@ -22,6 +22,7 @@ const TOLERANCE=0.001;
 let db=null, state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null};
 let parsed=null, dataFile='', cameraStream=null, videoFrame=null, detector=null, lastScanText='', lastScanAt=0, scanLock=false, deferredInstall=null;
 let invFilter='all';
+let inventorySort={column:null,direction:1}, historySort={column:null,direction:1};
 let pendingERPScan=null; // UI-only pending scan; not counted or sent to cloud until a row is selected
 let loadPromise;
 function normalizeHeader(s){return String(s??'').toLowerCase().normalize('NFKC').replace(/[\s\p{P}\p{S}_]/gu,'')}
@@ -429,7 +430,7 @@ function historicalQuantityChecks(){
 }
 function scanQuantityPill(record,check){
  const [label,cl]=recordStatus(record);
- return '<span class="pill '+cl+'">'+safe(label)+'</span>';
+ return '<span class="pill '+cl+'">'+safe(tr(label))+'</span>';
 }
 function countedQuantityNotice(record,row,counted){
  const posDiff=record.status!=='accepted';
@@ -472,6 +473,47 @@ async function performScan(raw,chosenKey=null){
 }
 function statusInfo(k){let st={done:['完成','ok'],pending:['未盘点','wait'],short:['数量不足','short'],over:['超出','over'],accepted:['COUNTED','ok'],counted_variance:['已盘点·位置差异','short'],counted_multi:['已盘点·多储位','short'],duplicate:['重复','short'],unmatched:['ERP无记录','bad'],invalid:['QR错误','bad'],mismatch:['需复核','bad'],ambiguous:['ERP多位置','bad'],legacy:['旧版待复盘','wait']}[k]||['异常','bad'];return [tr(st[0]),st[1]]}
 function pill(k){let [label,cl]=statusInfo(k);return '<span class="pill '+cl+'">'+label+'</span>'}
+// V1.3.34: sortable column headers (view-only; never modifies stored scans).
+const inventorySortFields=['status','part','name','spec','warehouse','location','lot','quantity','scanned','difference','count'];
+const historySortFields=['at','scanStatus','label','part','warehouse','location','actualWarehouse','actualLocation','manualRacking','manualRow','erpWarehouse','erpLocation','erpLot','weight',null];
+const sortableNumeric=new Set(['quantity','scanned','difference','count','weight']);
+const sortCollator=new Intl.Collator(undefined,{sensitivity:'base',numeric:true});
+function sortByColumn(rows,sort,getValue){
+ if(!sort.column)return rows;
+ return rows.map((row,index)=>({row,index})).sort((a,b)=>{
+  const va=getValue(a.row,sort.column),vb=getValue(b.row,sort.column);
+  let n=0;
+  if(sortableNumeric.has(sort.column)){
+   const na=Number(va),nb=Number(vb);
+   n=(Number.isFinite(na)?na:-Infinity)-(Number.isFinite(nb)?nb:-Infinity);
+  }else n=sortCollator.compare(String(va??''),String(vb??''));
+  return (n===0?a.index-b.index:(n<0?-1:1)*sort.direction);
+ }).map(x=>x.row);
+}
+function updateSortHeaders(){
+ for(const [tableId,fields,sort] of [['inventoryBody',inventorySortFields,inventorySort],['historyBody',historySortFields,historySort]]){
+  const table=$(tableId).closest('table');
+  for(const [i,th] of [...table.tHead.rows[0].cells].entries()){
+   const key=fields[i];
+   if(!key)continue;
+   th.dataset.sortKey=key;th.tabIndex=0;th.setAttribute('role','button');
+   th.setAttribute('aria-sort',sort.column===key?(sort.direction===1?'ascending':'descending'):'none');
+   th.title=tr('点击按此栏排序，再点一次反向排序');
+  }
+ }
+}
+function attachSortHeader(tableId,fields,sort){
+ const head=$(tableId).closest('table').tHead;
+ function sortFrom(target){const th=target.closest('th[data-sort-key]');if(!th||!head.contains(th))return;
+  const column=th.dataset.sortKey;
+  sort.direction=sort.column===column?-sort.direction:1;
+  sort.column=column;
+  render();
+ }
+ head.addEventListener('click',e=>sortFrom(e.target));
+ head.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sortFrom(e.target)}});
+ updateSortHeaders();
+}
 function render(){const sums=scannedSum(),total=state.inventory.length,items=state.inventory.map(r=>{const s=sums.get(keyOf(r))||{sum:0,count:0};return {...r,scanned:s.sum,count:s.count,difference:round3(s.sum-r.quantity),status:classify(r,s.sum)}});
  let done=items.filter(x=>x.status==='done').length,over=items.filter(x=>x.status==='over').length,exceptions=state.history.filter(h=>!isCounted(h)||h.status!=='accepted').length;
  $('countTotal').textContent=total;$('countDone').textContent=done;$('countPending').textContent=items.filter(x=>x.status==='pending'||x.status==='short').length;
@@ -494,6 +536,7 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
   if(a.status==='done'&&b.status==='done')return (completionOrder.get(keyOf(b))??-1)-(completionOrder.get(keyOf(a))??-1);
   return 0; // Preserve original ERP order for rows not completed.
  });
+ if(inventorySort.column)filtered=sortByColumn(filtered,inventorySort,(r,k)=>k==='status'?statusInfo(r.status)[0]:r[k]);
  $('tableSummary').textContent=filtered.length+' / '+total+' 项记录';
  $('inventoryBody').innerHTML=filtered.length?filtered.slice(0,1500).map(r=>'<tr><td>'+pill(r.status)+'</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.spec)+'</td><td>'+safe(r.warehouse)+'</td><td>'+safe(r.location)+'</td><td>'+safe(r.lot)+'</td><td class="num">'+displayNumber(r.quantity)+'</td><td class="num">'+displayNumber(r.scanned)+'</td><td class="num '+(r.difference<0?'amber-text':r.difference>0?'red-text':'green-text')+'">'+displayNumber(r.difference)+'</td><td>'+r.count+'</td></tr>').join(''):'<tr><td colspan="11" class="blank">'+tr(total?'目前筛选没有项目':'请先导入 ERP 报表')+'</td></tr>';
  if(filtered.length>1500)$('tableSummary').textContent+='（画面只显示前 1500 项，导出包含全部）';
@@ -507,10 +550,12 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
   if(histFilter==='quantity_mismatch')return isQuantityMismatch(h);
   return true;
  }).slice().reverse();
+ if(historySort.column)history=sortByColumn(history,historySort,(h,k)=>k==='scanStatus'?recordStatus(h)[0]:k==='erpLot'?(h.erpLot??h.lot):h[k]);
  const qtyChecks=historicalQuantityChecks(),historyCheckMap=new Map(state.history.map((r,i)=>[r.id,qtyChecks[i]]));
  $('historySummary').textContent=history.length+' 笔记录';
  $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="15" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
  if(history.length>500)$('historySummary').textContent+='（仅显示最新 500 笔，导出包含全部）';
+ updateSortHeaders();
 }
 function revokeUrl(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 function exportRows(){const sums=scannedSum();return state.inventory.map(r=>{let s=sums.get(keyOf(r))||{sum:0,count:0},diff=round3(s.sum-r.quantity);return {...r,scanned:s.sum,difference:diff,count:s.count,status:classify(r,s.sum)}})}
@@ -575,7 +620,7 @@ function reportHeaders(){
  const L=reportLabel;
  return {
   reconciliation:[L('状态','Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('仓库','Warehouse'),L('储位','Location'),L('批号','Lot No.'),L('ERP库存数量（千克）','ERP Quantity (KG)'),L('已扫描数量（千克）','Scanned Quantity (KG)'),L('数量差异（千克）','Variance (KG)'),L('已扫描标签数','Scanned Labels'),L('储位异常标签数','Location Exception Labels'),L('实际仓库及储位（异常）','Actual Warehouse / Location (Exceptions)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('备注','Remark')],
-  scan:[L('扫描时间','Scanned At'),L('扫描状态','Status'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('净重（千克）','Net Weight (KG)'),L('原始二维码','Raw QR'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('二维码与ERP数量差异（千克）','QR Minus ERP (KG)'),L('单张数量核对结果','Exact Quantity Result'),L('备注','Remark')]
+  scan:[L('扫描时间','Scanned At'),L('扫描状态','Status'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('净重（千克）','Net Weight (KG)'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('二维码与ERP数量差异（千克）','QR Minus ERP (KG)'),L('单张数量核对结果','Exact Quantity Result'),L('原始二维码','Raw QR'),L('备注','Remark')]
  };
 }
 function exportCsv(){if(!state.inventory.length){msg('请先导入 ERP 报表');return}
@@ -651,12 +696,12 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
   [L('盘点规则说明','Stock Take Rules'),L('一笔ERP库存只对应一张标签；严格核对料号、批号及单张净重，不累计不同标签的重量。无ERP批号时按无批号规则核对。','ONE ERP inventory row matches ONE QR label. Check part number, lot (when present) and single-label net weight. Never combine weights from different labels. Blank ERP lots use the no-lot matching rule.')]
  ];
  const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''])];
- const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'','']})];
+ const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'',h.raw||'','']})];
 
  const sheets=[
   [L('汇总','Summary'),summary.map(row=>row.length===2?[...row,'']:row),[29,53,36]],
   [L('库存核对','Reconciliation'),rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22,36],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
-  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,18,17,19,65,23,25,25,22,36],{textColumns:[2,3,6,7,8]}]
+  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,18,17,19,23,25,25,22,65,36],{textColumns:[2,3,6,7,8,18]}]
  ];
  const zip=new JSZip();
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>');
@@ -673,7 +718,7 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const xlsxType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
  const workbook=new Blob([bytes],{type:xlsxType});
  revokeUrl(workbook,'TMC_Stock_Take_'+stamp()+'.xlsx');
- msg(reportLabel('已下载 Excel 文件，内含三个工作表。请直接用表格软件打开，不要解压。','Excel file downloaded with three worksheets. Open it directly in Microsoft Excel; do not unzip.'));
+ msg(reportLabel('已下载 Excel 文件，内含三个工作表。请直接用表格软件打开，不要解压。','Excel (.xlsx) downloaded with 3 worksheets. Open it in Microsoft Excel or Excel Online; do not unzip.'));
  }catch(e){console.error(e);msg('Excel 导出失败：'+e.message)}
 }
 function exportJson(){revokeUrl(new Blob([JSON.stringify({version:2,exportedAt:now(),state},null,2)],{type:'application/json'}),'TMC_StockTake_Backup_'+stamp()+'.json');msg('JSON 备份已下载')}
@@ -789,6 +834,8 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  $('exportCsv').addEventListener('click',exportCsv);$('exportExcel').addEventListener('click',exportExcel);
  $('searchInventory').addEventListener('input',render);$('statusFilter').addEventListener('change',e=>{invFilter=e.target.value;render()});
  $('historyFilter').addEventListener('change',render);
+ attachSortHeader('inventoryBody',inventorySortFields,inventorySort);
+ attachSortHeader('historyBody',historySortFields,historySort);
  $('showDiscrepancy').addEventListener('click',()=>{invFilter='issues';$('statusFilter').value='all';render()});
  $('showAllRows').addEventListener('click',()=>{invFilter='all';$('statusFilter').value='all';$('searchInventory').value='';render()});
  $('toggleRecon').addEventListener('click',()=>{const wrap=$('reconTableWrap');const hidden=!wrap.hidden;wrap.hidden=hidden;$('toggleRecon').textContent=hidden?tr('显示') : tr('隐藏')});
