@@ -1,11 +1,11 @@
-/* TMC Stock Take V1.3.29: four Excel worksheets; scan logic unchanged. */
+/* TMC Stock Take V1.3.30: blank ERP lot support with exact-lot priority and distinct ERP/QR lot tracking. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
 const FIELDS = [
   ['part','料件編號 / Part No.',true], ['name','品名 / Description',true],
   ['spec','規格 / Specification',false], ['warehouse','倉庫編號 / Warehouse',true],
-  ['location','儲位 / Location',true], ['lot','批號 / Lot No.',true],
+  ['location','儲位 / Location',true], ['lot','批號 / Lot No.',false],
   ['quantity','庫存數量 / Stock Quantity',true], ['unit','庫存單位 / Unit',false]
 ];
 const ALIASES = {
@@ -99,7 +99,7 @@ async function initialize(){db=await openDb();let restored=await readStore();if(
 }
 function groupInventory(rows){let map=new Map(),count=0;
  for(const r of rows){let part=cleanCode(r.part),warehouse=cleanCode(r.warehouse),location=cleanCode(r.location),lot=cleanCode(r.lot);let qty=cleanWeight(r.quantity);
- if(!part||!String(r.name??'').trim()||!warehouse||!location||!lot||!Number.isFinite(qty)||qty<0)continue;
+ if(!part||!String(r.name??'').trim()||!warehouse||!location||!Number.isFinite(qty)||qty<0)continue;
  const one={part,warehouse,location,lot,quantity:qty,name:String(r.name??'').trim(),spec:String(r.spec??'').trim(),unit:String(r.unit??'KG').trim()||'KG',lines:1};
  let k=keyOf(one);if(map.has(k)){let prev=map.get(k);prev.quantity=round3(prev.quantity+qty);prev.lines++;if(!prev.name)prev.name=one.name;if(!prev.spec)prev.spec=one.spec}else map.set(k,one);count++;
  }
@@ -191,7 +191,7 @@ function showMapping(){const s=parsed.current,headers=s.rows[s.headerIndex]||[],
 async function filePicked(file){if(!file)return;
  try{dataFile=file.name;let sheets;if(/\.xlsx$/i.test(file.name))sheets=await readXlsx(file);else if(/\.csv$/i.test(file.name)||/\.txt$/i.test(file.name))sheets=[{name:'CSV',rows:await readCsv(file)}];else throw Error(tr('请使用 .xlsx 或 .csv 文件'));
   let candidates=sheets.map(candidateSheet).sort((a,b)=>b.score-a.score||b.rows.length-a.rows.length);let found=candidates[0];
-  if(!found||found.score<3)throw Error(tr('未辨识到 ERP 栏位。请检查报表标题是否包含料号、仓库、储位、批号及库存数量'));
+  if(!found||found.score<3)throw Error(tr('未辨识到 ERP 栏位。请检查报表标题是否包含料号、仓库、储位及库存数量'));
   parsed={sheets:candidates,current:found};showMapping();msg(tr('报表已读取，请确认栏位后导入'));
  }catch(e){console.error(e);msg(tr('读取失败：')+e.message);$('mappingPanel').classList.remove('show')}
 }
@@ -199,7 +199,7 @@ async function confirmImport(){if(!parsed)return;
  let map={};for(let [key,title,required] of FIELDS){let v=$('map_'+key).value;if(required&&!v){msg('请指定必要栏位：'+title);return}map[key]=v?Number(v.slice(1)):-1}
  let s=parsed.current,source=s.rows.slice(s.headerIndex+1).map(row=>Object.fromEntries(FIELDS.map(([key])=>[key,map[key]>=0?row[map[key]]??'':''])));
  let result=groupInventory(source);
- if(!result.inventory.length){msg('未找到有效资料：请检查品名、料号、批号、仓库、储位和数量。');return}
+ if(!result.inventory.length){msg('未找到有效资料：请检查品名、料号、仓库、储位和数量。批号可以留空。');return}
  if(window.TMCCloud?.isActive()){try{const ok=await window.TMCCloud.importInventory({inventory:result.inventory,reportName:dataFile,importedAt:now()});if(ok){parsed=null;$('mappingPanel').classList.remove('show');$('reportFile').value='';renderComparison(null);notice('云端 ERP 报表已导入','已同步到云端，可以从手机登录同一账号进行盘点。','good')}}catch(e){msg('云端导入失败：'+e.message)}return}
  if(state.inventory.length&&!withConfirm('导入新 ERP 报表会清除目前盘点记录（'+state.history.length+' 笔）。建议先导出备份。是否继续？'))return;
  closeERPChoice();state.inventory=result.inventory;state.history=[];state.reportName=dataFile;state.importedAt=now();state.nextId=1;state.activeLocation=null;parsed=null;restorePositionInputs();renderComparison(null);
@@ -217,7 +217,7 @@ function parseScan(raw){let text=String(raw||'').trim();if(!text)throw Error('�
  return validated({label,warehouse,location,lot,part,weight,raw:text});
 }
 function validated(obj){let data={...obj,label:cleanLabel(obj.label),warehouse:cleanCode(obj.warehouse),location:cleanCode(obj.location),lot:cleanCode(obj.lot),part:cleanCode(obj.part),weight:cleanWeight(obj.weight)};
- if(!data.label||!data.warehouse||!data.location||!data.lot||!data.part||!Number.isFinite(data.weight)||data.weight<=0)throw Error('QR 部分资料缺失，或净重不是有效正数');return data}
+ if(!data.label||!data.warehouse||!data.location||!data.part||!Number.isFinite(data.weight)||data.weight<=0)throw Error('QR 部分资料缺失，或净重不是有效正数');return data}
 function physicalPosition(){
  const whs=parseActualWarehouses($('actualWarehouse').value), locs=parseActualLocations($('actualLocation').value),manual=manualFields();
  const saved=state.activeLocation;
@@ -300,12 +300,16 @@ async function confirmPhysicalPosition(){
 function erpCandidate(scan,actual,chosenKey=null){
  // Barcode supplies Part, Lot, Net KG but does not supply Description.
  // The product description is taken from the uploaded ERP row indexed by Part No.
- const batch=state.inventory.filter(r=>r.part===scan.part&&r.lot===scan.lot);
+ // Prefer an exact ERP lot match. Only when none exists may an ERP blank-lot
+ // row serve as an explicit no-batch fallback for this same part number.
+ // Never fall back to blank lot merely because a known-lot quantity differs.
+ const matchedLot=state.inventory.filter(r=>r.part===scan.part&&r.lot===scan.lot);
+ const batch=matchedLot.length?matchedLot:state.inventory.filter(r=>r.part===scan.part&&!r.lot);
  if(!batch.length)return {row:null,status:'unmatched',reason:state.inventory.some(r=>r.part===scan.part)?
    'ERP 中有此料号，但无批号 '+scan.lot+'；本次未盘点。':'上传的 ERP 报表找不到料号 '+scan.part+' / 批号 '+scan.lot+'；本次未盘点。'};
  const exact=batch.filter(r=>Math.abs(round3(r.quantity-scan.weight))<=TOLERANCE);
  if(!exact.length){
-  const detail=batch.map(r=>r.name+' / '+r.lot+' / '+r.warehouse+'/'+r.location+'：'+displayNumber(r.quantity)+' KG').join('；');
+  const detail=batch.map(r=>r.name+' / '+(r.lot||tr('无批号'))+' / '+r.warehouse+'/'+r.location+'：'+displayNumber(r.quantity)+' KG').join('；');
   return {row:null,status:'mismatch',quantityMismatch:true,candidates:batch,
    reason:'ERP 数量不一致 / QUANTITY MISMATCH：QR '+displayNumber(scan.weight)+' KG。ERP 对应品名、批号与单笔数量：'+detail+'。不能累计重量，也不能判定完成。'};
  }
@@ -326,7 +330,7 @@ function showERPChoice(raw,candidates){
  let scan;try{scan=parseScan(raw)}catch(e){notice('QR 资料错误',e.message,'bad');return}
  if(!Array.isArray(candidates)||!candidates.length){notice('无法找到对应 ERP 项目','本张标签尚未计入。','bad');return}
  pendingERPScan={raw,candidates:candidates.map(keyOf)};
- const rows=candidates.map((r,i)=>'<div class="choice-row"><div><strong>'+safe(r.name||r.part)+'</strong> <span class="choice-hint">品名/批号/净重符合 ERP</span><div class="muted">'+safe(r.part)+' · '+safe(r.lot)+' · ERP '+displayNumber(r.quantity)+' KG<br>'+safe(r.warehouse)+' / '+safe(r.location)+'</div></div><button type="button" class="btn primary" data-erp-choice="'+i+'">'+safe(tr('选择并计入 / Count here'))+'</button></div>').join('');
+ const rows=candidates.map((r,i)=>'<div class="choice-row"><div><strong>'+safe(r.name||r.part)+'</strong> <span class="choice-hint">品名/批号/净重符合 ERP</span><div class="muted">'+safe(r.part)+' · '+safe(r.lot||tr('无批号'))+' · ERP '+displayNumber(r.quantity)+' KG<br>'+safe(r.warehouse)+' / '+safe(r.location)+'</div></div><button type="button" class="btn primary" data-erp-choice="'+i+'">'+safe(tr('选择并计入 / Count here'))+'</button></div>').join('');
  const pane=$('erpChoicePanel');pane.classList.remove('hide');
  pane.innerHTML='<div class="choice-title">'+safe(tr('同样品名、批号、数量出现多个 ERP 项目'))+'</div><div class="muted">Label '+safe(scan.label)+' · '+safe(scan.part)+' / '+safe(scan.lot)+' · '+displayNumber(scan.weight)+' KG</div><p>'+safe(tr('选择实际对应的 ERP 库存行；不同标签重量不能累计。QR 仓库/储位不参与匹配。'))+'</p>'+rows+'<button type="button" class="btn" id="cancelErpChoice">'+safe(tr('取消 / Cancel'))+'</button>';
  notice('⚠ 请选择准确的 ERP 项目','本次尚未计入；需要人工确认同数量不同储位的 ERP 行。','warn');
@@ -343,7 +347,7 @@ async function confirmERPChoice(index){
 }
 
 const COUNTABLE_STATUSES=new Set(['accepted','counted_variance','counted_multi']);
-function countedKey(h){return keyOf({part:h.part,lot:h.lot,warehouse:h.erpWarehouse||h.warehouse,location:h.erpLocation||h.location})}
+function countedKey(h){return keyOf({part:h.part,lot:h.erpLot!==undefined?h.erpLot:h.lot,warehouse:h.erpWarehouse||h.warehouse,location:h.erpLocation||h.location})}
 let eligibilityCache={history:null,inventory:null,len:-1,last:null,set:new Set()};
 function approvedScans(){
  const h=state.history,last=h[h.length-1],c=eligibilityCache;
@@ -353,7 +357,7 @@ function approvedScans(){
  for(const record of h){
   if(!COUNTABLE_STATUSES.has(record.status))continue;
   const row=inventory.get(countedKey(record));
-  if(!row||cleanCode(record.part)!==row.part||cleanCode(record.lot)!==row.lot||Math.abs(round3(Number(record.weight)-row.quantity))>TOLERANCE)continue;
+  if(!row||cleanCode(record.part)!==row.part||(row.lot&&cleanCode(record.lot)!==row.lot)||Math.abs(round3(Number(record.weight)-row.quantity))>TOLERANCE)continue;
   if(rows.has(keyOf(row))||labels.has(record.label))continue;
   rows.add(keyOf(row));labels.add(record.label);approved.add(record);
  }
@@ -387,7 +391,7 @@ function evaluateScan(scan,actual,chosenKey=null){
  if(actual.locations.length>1)details.push('实际记录多个储位：'+locationText(actual.locations)+'；本张标签尚未指定唯一实际储位，重量只计一次');
  const status=multiple?'counted_multi':erpInActual?'accepted':'counted_variance';
  const reason=details.length?details.join('；'):'料号、批号符合 ERP，实物位置与 ERP 一致；QR 标签旧仓库/储位仅作记录';
- return {row,status,details,reason:(found.assignment==='manual'?'人工选择 ERP 项目；':'')+'ERP 品名 '+row.name+'、批号 '+row.lot+'、单笔数量 '+displayNumber(row.quantity)+' KG 符合 QR；'+reason,positionChecks:{erpInActual,erpWarehouseMatch,qrInActual:null,extraLocations,actualCount:actual.locations.length,actualWarehouseCount:actual.warehouses.length}};
+ return {row,status,details,reason:(found.assignment==='manual'?'人工选择 ERP 项目；':'')+'ERP 品名 '+row.name+'、批号 '+(row.lot||tr('无批号'))+'、单笔数量 '+displayNumber(row.quantity)+' KG 符合 QR；'+reason,positionChecks:{erpInActual,erpWarehouseMatch,qrInActual:null,extraLocations,actualCount:actual.locations.length,actualWarehouseCount:actual.warehouses.length}};
 }
 function renderComparison(record){
  const el=$('scanComparison');if(!record){el.classList.add('hide');el.innerHTML='';return}
@@ -430,7 +434,7 @@ function scanQuantityPill(record,check){
 function countedQuantityNotice(record,row,counted){
  const posDiff=record.status!=='accepted';
  notice('✓ 完成 / MATCH · ERP 单笔数量符合',
-  tr('品名：')+row.name+' · '+tr('批号：')+row.lot+' · ERP: '+displayNumber(row.quantity)+' KG · QR: '+displayNumber(record.weight)+' KG · Label '+record.label+(posDiff?'；ERP 与实际位置另行记录差异（不影响数量匹配）。':''),
+  tr('品名：')+row.name+' · '+tr('批号：')+(row.lot||tr('无批号'))+' · ERP: '+displayNumber(row.quantity)+' KG · QR: '+displayNumber(record.weight)+' KG · Label '+record.label+(posDiff?'；ERP 与实际位置另行记录差异（不影响数量匹配）。':''),
   posDiff?'warn':'good');
  window.StockTakeSound?.play(posDiff?'warning':'success');navigator.vibrate?.(posDiff?[60,70,60]:75);
 }
@@ -453,7 +457,7 @@ async function performScan(raw,chosenKey=null){
  if(result.status==='ambiguous'&&result.candidates?.length){showERPChoice(raw,result.candidates);window.StockTakeSound?.play('warning');return}
  closeERPChoice();
  record={...scan,id:state.nextId++,at:now(),actualWarehouse:actual.warehouse,actualWarehouses:actual.warehouses,actualLocation:actual.location,actualLocations:actual.locations,manualRacking:actual.manualRacking,manualRow:actual.manualRow,positionChecks:result.positionChecks||null,
-         erpWarehouse:result.row?.warehouse||'',erpLocation:result.row?.location||'',status:result.status,quantityMismatch:!!result.quantityMismatch,message:result.reason};
+         erpWarehouse:result.row?.warehouse||'',erpLocation:result.row?.location||'',erpLot:result.row?.lot??null,status:result.status,quantityMismatch:!!result.quantityMismatch,message:result.reason};
  if(state.history.some(h=>h.label===scan.label&&h.label&&isCounted(h))){
   record.status='duplicate';record.message='Label '+scan.label+' 已完成盘点，重量不会重复计算';
  }
@@ -505,7 +509,7 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
  }).slice().reverse();
  const qtyChecks=historicalQuantityChecks(),historyCheckMap=new Map(state.history.map((r,i)=>[r.id,qtyChecks[i]]));
  $('historySummary').textContent=history.length+' 笔记录';
- $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="15" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
+ $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="15" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
  if(history.length>500)$('historySummary').textContent+='（仅显示最新 500 笔，导出包含全部）';
 }
 function revokeUrl(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
@@ -516,17 +520,17 @@ function csvCell(v){let s=String(v??'');if(!/^="\d{10,}"$/.test(s)&&(/^[=+@\t\r]
 // matched-position field. Do not copy an entire multi-rack group into each row.
 function matchedActualPosition(r,history){
  const wh=cleanCode(r.warehouse),loc=cleanCode(r.location);
- const matches=history.filter(h=>isCounted(h)&&cleanCode(h.part)===cleanCode(r.part)&&cleanCode(h.lot)===cleanCode(r.lot)
+ const matches=history.filter(h=>isCounted(h)&&cleanCode(h.part)===cleanCode(r.part)&&cleanCode(h.erpLot!==undefined&&h.erpLot!==null?h.erpLot:h.lot)===cleanCode(r.lot)
    &&cleanCode(h.erpWarehouse)===wh&&cleanCode(h.erpLocation)===loc&&savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).includes(wh)
    &&parseActualLocations(h.actualLocations?.length?h.actualLocations:h.actualLocation||'').includes(loc));
  return matches.length?wh+'/'+loc:'';
 }
 function matchedManualValue(r,history,field){
- const found=history.find(h=>isCounted(h)&&cleanCode(h.part)===cleanCode(r.part)&&cleanCode(h.lot)===cleanCode(r.lot)&&cleanCode(h.erpWarehouse)===cleanCode(r.warehouse)&&cleanCode(h.erpLocation)===cleanCode(r.location));
+ const found=history.find(h=>isCounted(h)&&cleanCode(h.part)===cleanCode(r.part)&&cleanCode(h.erpLot!==undefined&&h.erpLot!==null?h.erpLot:h.lot)===cleanCode(r.lot)&&cleanCode(h.erpWarehouse)===cleanCode(r.warehouse)&&cleanCode(h.erpLocation)===cleanCode(r.location));
  return found?String(found[field]||''):'';
 }
 function locationExceptionCount(r,history){
- return history.filter(h=>isCounted(h)&&cleanCode(h.part)===cleanCode(r.part)&&cleanCode(h.lot)===cleanCode(r.lot)
+ return history.filter(h=>isCounted(h)&&cleanCode(h.part)===cleanCode(r.part)&&cleanCode(h.erpLot!==undefined&&h.erpLot!==null?h.erpLot:h.lot)===cleanCode(r.lot)
    &&cleanCode(h.erpWarehouse)===cleanCode(r.warehouse)&&cleanCode(h.erpLocation)===cleanCode(r.location)
    &&['counted_variance','counted_multi','mismatch'].includes(h.status)).length;
 }
@@ -567,8 +571,8 @@ function sheetXML(data,widths,opts={}){
 // Prefer the ERP row stored with the scan; use unique part/lot details as fallback.
 // Never guess if the part/lot resolves to conflicting product descriptions.
 function exportScanProduct(h,inventory){
- const part=cleanCode(h.part||''),lot=cleanCode(h.lot||'');
- if(!part||!lot)return {name:'',spec:''};
+ const part=cleanCode(h.part||''),lot=cleanCode(h.erpLot!==undefined&&h.erpLot!==null?h.erpLot:h.lot||'');
+ if(!part)return {name:'',spec:''};
  let candidates=inventory.filter(r=>cleanCode(r.part)===part&&cleanCode(r.lot)===lot);
  if(!candidates.length)return {name:'',spec:''};
  const warehouse=cleanCode(h.erpWarehouse||''),location=cleanCode(h.erpLocation||'');
@@ -585,14 +589,14 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const counts={done:rows.filter(r=>r.status==='done').length,pending:rows.filter(r=>r.status==='pending').length,short:rows.filter(r=>r.status==='short').length,over:rows.filter(r=>r.status==='over').length};
  const summary=[['Stock Take Summary','Value'],['ERP file',state.reportName],['Import time',state.importedAt],['Export time',now()],['ERP inventory lines',rows.length],['Completed',counts.done],['Not yet counted',counts.pending],['Unmatched single label quantities',history.filter(h=>recordStatus(h)[0]==='数量不符').length],['Over quantity',counts.over],['Counted scans (incl. location variance)',history.filter(isCounted).length],['Records requiring review',history.filter(h=>!isCounted(h)||h.status!=='accepted').length],['Counted location variances',history.filter(h=>isCounted(h)&&h.status==='counted_variance').length],['Counted multi-location groups',history.filter(h=>isCounted(h)&&h.status==='counted_multi').length],['Ambiguous ERP row',history.filter(h=>h.status==='ambiguous').length],['Older scans requiring recheck',history.filter(h=>COUNTABLE_STATUSES.has(h.status)&&!isCounted(h)).length],['Quantity tolerance (kg)',TOLERANCE],['Source',window.TMCCloud?.isActive()?'Supabase cloud':'Local browser data'],['Multiple actual rack groups',history.filter(h=>h.actualLocations?.length>1&&h.status!=='duplicate').length],['Multiple actual warehouse groups',history.filter(h=>savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).length>1&&h.status!=='duplicate').length],['Note','Strict ONE ERP row = ONE label. Part No. identifies ERP Description, then Lot and exact single-line Net KG must match. No accumulation.']];
  const rec=[['状态 Status','料件編號 Part No.','品名 Description','規格 Spec','倉庫 Warehouse','儲位 Location','批號 Lot','ERP Qty (KG)','Scanned Qty (KG)','Variance (KG)','Scanned Labels','Location Exception Labels','Actual Warehouse / Location (Exceptions)','Manual Racking (reference only)','Manual Row (reference only)'],...rows.map(r=>[statusInfo(r.status)[0],r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow')])];
- const scan=[['Scanned At','Status','Label No.','Part No.','品名 Description','規格 Spec','批號 Lot','QR Warehouse (reference)','QR Location (reference)','Actual Warehouse','Actual Locations (all)','Manual Racking (reference only)','Manual Row (reference only)','ERP Warehouse','ERP Location','ERP in Actual','QR location not compared','Additional Locations','Net Weight (KG)','Raw QR','ERP Quantity (KG)','Matched Single Label Qty (KG)','QR minus ERP (KG)','Exact Quantity Result'],...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,recordStatus(h)[0],h.label||'',h.part||'',product.name,product.spec,h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?'YES':'NO'):'','NOT COMPARED',h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?'MATCH':'NOT MATCHED'):'']})];
- const exception=[['Type','Scan Time','Label No.','Part No.','品名 Description','規格 Spec','批號 Lot','QR Warehouse (reference)','QR Location (reference)','Actual Warehouse','Actual Locations (all)','Manual Racking (reference only)','Manual Row (reference only)','ERP Warehouse','ERP Location','ERP in Actual','QR location not compared','Additional Locations','Net Weight (KG)','Note','ERP Quantity (KG)','Matched Single Label Qty (KG)','Exact Quantity Result'],...history.map((h,i)=>({...h,_qtyCheck:qtyChecks[i]})).filter(h=>!isCounted(h)||h.status!=='accepted').map(h=>{const product=exportScanProduct(h,state.inventory);return [recordStatus(h)[0],h.at,h.label||'',h.part||'',product.name,product.spec,h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?'YES':'NO'):'','NOT COMPARED',h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',tr(h.message||''),h._qtyCheck?.erp??'',h._qtyCheck?.scanned??'',h._qtyCheck?(h._qtyCheck.valid?'MATCH':'NOT MATCHED'):'']})];
+ const scan=[['Scanned At','Status','Label No.','Part No.','品名 Description','規格 Spec','批號 Lot (ERP)','QR Lot (reference)','QR Warehouse (reference)','QR Location (reference)','Actual Warehouse','Actual Locations (all)','Manual Racking (reference only)','Manual Row (reference only)','ERP Warehouse','ERP Location','ERP in Actual','QR location not compared','Additional Locations','Net Weight (KG)','Raw QR','ERP Quantity (KG)','Matched Single Label Qty (KG)','QR minus ERP (KG)','Exact Quantity Result'],...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,recordStatus(h)[0],h.label||'',h.part||'',product.name,product.spec,h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||'无批号'):(h.lot||''),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?'YES':'NO'):'','NOT COMPARED',h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?'MATCH':'NOT MATCHED'):'']})];
+ const exception=[['Type','Scan Time','Label No.','Part No.','品名 Description','規格 Spec','批號 Lot (ERP)','QR Lot (reference)','QR Warehouse (reference)','QR Location (reference)','Actual Warehouse','Actual Locations (all)','Manual Racking (reference only)','Manual Row (reference only)','ERP Warehouse','ERP Location','ERP in Actual','QR location not compared','Additional Locations','Net Weight (KG)','Note','ERP Quantity (KG)','Matched Single Label Qty (KG)','Exact Quantity Result'],...history.map((h,i)=>({...h,_qtyCheck:qtyChecks[i]})).filter(h=>!isCounted(h)||h.status!=='accepted').map(h=>{const product=exportScanProduct(h,state.inventory);return [recordStatus(h)[0],h.at,h.label||'',h.part||'',product.name,product.spec,h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||'无批号'):(h.lot||''),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?'YES':'NO'):'','NOT COMPARED',h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',tr(h.message||''),h._qtyCheck?.erp??'',h._qtyCheck?.scanned??'',h._qtyCheck?(h._qtyCheck.valid?'MATCH':'NOT MATCHED'):'']})];
  // Keep only the four operational report sheets requested by the warehouse.
  const sheets=[
   ['Summary',summary,[29,53]],
   ['Reconciliation',rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
-  ['ScanHistory',scan,[23,17,17,21,43,40,20,16,18,18,35,22,22,18,18,17,17,31,19,65,23,25,25,22],{textColumns:[2,3,6,7]}],
-  ['Exceptions',exception,[18,24,17,21,43,40,20,18,18,18,35,22,22,18,18,17,17,31,20,72,20,24,22],{textColumns:[2,3,6,7]}]
+  ['ScanHistory',scan,[23,17,17,21,43,40,20,20,16,18,18,35,22,22,18,18,17,17,31,19,65,23,25,25,22],{textColumns:[2,3,6,7,8]}],
+  ['Exceptions',exception,[18,24,17,21,43,40,20,20,18,18,18,35,22,22,18,18,17,17,31,20,72,20,24,22],{textColumns:[2,3,6,7,8]}]
  ];
  const zip=new JSZip();
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>');
@@ -759,7 +763,7 @@ window.StockTakeCore={
     const already=state.history.some(h=>h.label===scan.label&&h.label&&isCounted(h));
     const result=already?{row:null,status:'duplicate',reason:'Label '+scan.label+' 已有盘点记录，重量不会重复计算'}:evaluateScan(scan,actual,chosenKey);
     if(result.status==='ambiguous'&&result.candidates?.length)return {requiresSelection:true,candidates:result.candidates};
-    record={...scan,id:0,at:now(),actualWarehouse:actual.warehouse,actualWarehouses:actual.warehouses,actualLocation:actual.location,actualLocations:actual.locations,manualRacking:actual.manualRacking,manualRow:actual.manualRow,positionChecks:result.positionChecks||null,erpWarehouse:result.row?.warehouse||'',erpLocation:result.row?.location||'',status:result.status,quantityMismatch:!!result.quantityMismatch,message:result.reason};
+    record={...scan,id:0,at:now(),actualWarehouse:actual.warehouse,actualWarehouses:actual.warehouses,actualLocation:actual.location,actualLocations:actual.locations,manualRacking:actual.manualRacking,manualRow:actual.manualRow,positionChecks:result.positionChecks||null,erpWarehouse:result.row?.warehouse||'',erpLocation:result.row?.location||'',erpLot:result.row?.lot??null,status:result.status,quantityMismatch:!!result.quantityMismatch,message:result.reason};
     if(state.history.some(h=>h.label===scan.label&&h.label&&isCounted(h))){
       record.status='duplicate';record.message='Label '+scan.label+' 已有盘点记录，重量不会重复计算';
     }

@@ -188,19 +188,46 @@ Excel 直接导出为单一 `.xlsx`，仍含 7 张工作表；料号文本格式
 - 没有修改 ERP 匹配规则、扫描数据结构、Supabase、Excel 导出或数据库。
 
 
-## V1.3.27 — English language fixes
+## V1.3.29 — English language fixes
 - English mode: localized footer, multiple warehouse placeholder, ERP verification failure detail, and dynamic scan notices.
 - Chinese mode unchanged; imported ERP values are not translated.
 - Stock take validation, QR recognition, sorting, Supabase and Excel data logic unchanged.
 - No Supabase SQL changes required.
 
-V1.3.27: Scan History adds No ERP Match and Quantity Mismatch filters; no changes to counting logic or stored data.
+V1.3.29: Scan History adds No ERP Match and Quantity Mismatch filters; no changes to counting logic or stored data.
 
 
-## V1.3.27 — Latest completed scan first
+## V1.3.29 — Latest completed scan first
 
 ERP Inventory Reconciliation now sorts the latest successfully counted Complete row first, the previous Complete row second, followed by remaining Complete rows, then not-counted items. Original ERP order is retained among not-counted items. This is a display-only sort based on recorded scan order (including Supabase synchronization); ERP matching, weights, scan history, and exports are not changed.
 
 
-## V1.3.27
+## V1.3.29
 扫码页面默认隐藏 ERP × Actual Locations (QR for ID only) 详细比对面板；仍保留扫码状态提示、ERP 数量匹配、异常记录、扫描历史、云端同步和 Excel 导出。无需更改 Supabase 数据库。
+
+
+## V1.3.29 平板扫码枪自动提交修正
+
+- 扫码盘点增加「扫码净重位数」选项：自动识别、3 位小数、6 位小数。
+- 自动识别模式：`.169456` 或 `0.169456` 等小重量格式按六位小数完整输入后立即提交，`190.300` 类标准格式按三位小数提交。
+- 若标签使用 `190.300000` 等有整数部分的六位小数，请切换为「六位小数」，防止提前提交。
+- 如果扫描枪设置了回车后缀，完整输入后按回车立即提交，无需延迟。
+- 净重位数设置仅保存在当前设备，不影响库存、盘点记录或 Supabase。
+- 不同精度不能单靠键盘输入内容安全地自动判断最后一个字符，混用扫码格式时应正确选择模式或开启扫描枪的回车后缀。
+
+
+## V1.3.29 Excel 导出更新
+- Excel 只保留 Summary、Reconciliation、ScanHistory 和 Exceptions 四个工作表。
+- 移除 LocationVariance、ActualLocations、LocationDetails 三个工作表。
+- ScanHistory 和 Exceptions 增加品名 Description、規格 Spec、批號 Lot。品名与规格从 ERP 记录核对取得，如无法唯一确认则保留空白。
+- 不修改 ERP 核对、扫码结果、Supabase 云端同步或本地数据。
+
+
+## V1.3.30 — ERP 无批号盘点
+
+- 允许 ERP 批号为空的库存行导入。原始批号保持空值，系统界面使用“无批号 / No Lot”提示。
+- 有批号的 ERP 行继续按料号、批号和单笔净重严格核对；无完全同批号的 ERP 行时，才允许同料号的空批号 ERP 行参与单笔重量比对。
+- 多个符合的 ERP 行需操作员明确选择正确仓库和储位，净重不累加。
+- 扫描记录保存 QR 原始批号和真正匹配的 ERP 批号，两者互不覆盖。
+- ScanHistory 与 Exceptions 分开显示 ERP 批号和 QR 批号，空 ERP 批号标记“无批号”。
+- 本次不修改云端数据库结构；上传新 ERP 报表前务必导出既有数据备份。
