@@ -574,9 +574,8 @@ function reportExceptionNote(h){
 function reportHeaders(){
  const L=reportLabel;
  return {
-  reconciliation:[L('状态','Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('仓库','Warehouse'),L('储位','Location'),L('批号','Lot No.'),L('ERP库存数量（千克）','ERP Quantity (KG)'),L('已扫描数量（千克）','Scanned Quantity (KG)'),L('数量差异（千克）','Variance (KG)'),L('已扫描标签数','Scanned Labels'),L('储位异常标签数','Location Exception Labels'),L('实际仓库及储位（异常）','Actual Warehouse / Location (Exceptions)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)')],
-  scan:[L('扫描时间','Scanned At'),L('扫描状态','Status'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('实际仓库','Actual Warehouse'),L('全部实际储位','Actual Locations (All)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('二维码储位不参与核对','QR Location Not Compared'),L('其他实际储位','Additional Actual Locations'),L('净重（千克）','Net Weight (KG)'),L('原始二维码','Raw QR'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('二维码与ERP数量差异（千克）','QR Minus ERP (KG)'),L('单张数量核对结果','Exact Quantity Result')],
-  exceptions:[L('异常类别','Exception Type'),L('扫描时间','Scanned At'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('实际仓库','Actual Warehouse'),L('全部实际储位','Actual Locations (All)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('二维码储位不参与核对','QR Location Not Compared'),L('其他实际储位','Additional Actual Locations'),L('净重（千克）','Net Weight (KG)'),L('异常说明','Exception Note'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('单张数量核对结果','Exact Quantity Result')]
+  reconciliation:[L('状态','Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('仓库','Warehouse'),L('储位','Location'),L('批号','Lot No.'),L('ERP库存数量（千克）','ERP Quantity (KG)'),L('已扫描数量（千克）','Scanned Quantity (KG)'),L('数量差异（千克）','Variance (KG)'),L('已扫描标签数','Scanned Labels'),L('储位异常标签数','Location Exception Labels'),L('实际仓库及储位（异常）','Actual Warehouse / Location (Exceptions)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('备注','Remark')],
+  scan:[L('扫描时间','Scanned At'),L('扫描状态','Status'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('净重（千克）','Net Weight (KG)'),L('原始二维码','Raw QR'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('二维码与ERP数量差异（千克）','QR Minus ERP (KG)'),L('单张数量核对结果','Exact Quantity Result'),L('备注','Remark')]
  };
 }
 function exportCsv(){if(!state.inventory.length){msg('请先导入 ERP 报表');return}
@@ -585,7 +584,7 @@ function exportCsv(){if(!state.inventory.length){msg('请先导入 ERP 报表');
  let rows=exportRows().map(r=>[
   reportState(r.status),csvTextId(r.part),r.name,r.spec,r.warehouse,r.location,r.lot,
   displayNumber(r.quantity),displayNumber(r.scanned),displayNumber(r.difference),r.count,
-  locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow')
+  locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''
  ]);
  let content='\uFEFF'+[head,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
  revokeUrl(new Blob([content],{type:'text/csv;charset=utf-8'}),'TMC_Stock_Take_'+stamp()+'.csv');
@@ -630,7 +629,7 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const counts={done:rows.filter(r=>r.status==='done').length,pending:rows.filter(r=>r.status==='pending').length,short:rows.filter(r=>r.status==='short').length,over:rows.filter(r=>r.status==='over').length};
  const L=reportLabel,headers=reportHeaders();
  const summary=[
-  [L('盘点汇总','Stock Take Summary'),L('数值','Value')],
+  [L('盘点汇总','Stock Take Summary'),L('数值','Value'),L('备注','Remark')],
   [L('ERP报表文件','ERP File'),state.reportName],
   [L('导入时间','Import Time'),state.importedAt],
   [L('导出时间','Export Time'),now()],
@@ -651,14 +650,13 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
   [L('多实际仓库扫描组数','Multiple Actual Warehouse Groups'),history.filter(h=>savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).length>1&&h.status!=='duplicate').length],
   [L('盘点规则说明','Stock Take Rules'),L('一笔ERP库存只对应一张标签；严格核对料号、批号及单张净重，不累计不同标签的重量。无ERP批号时按无批号规则核对。','ONE ERP inventory row matches ONE QR label. Check part number, lot (when present) and single-label net weight. Never combine weights from different labels. Blank ERP lots use the no-lot matching rule.')]
  ];
- const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow')])];
- const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',L('不参与核对','Not Compared'),h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'']})];
- const exception=[headers.exceptions,...history.map((h,i)=>({...h,_qtyCheck:qtyChecks[i]})).filter(h=>!isCounted(h)||h.status!=='accepted').map(h=>{const product=exportScanProduct(h,state.inventory);return [reportScanState(h),h.at,h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',L('不参与核对','Not Compared'),h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',reportExceptionNote(h),h._qtyCheck?.erp??'',h._qtyCheck?.scanned??'',h._qtyCheck?(h._qtyCheck.valid?L('符合','Match'):L('不符合','Not Matched')):'']})];
+ const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''])];
+ const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'','']})];
+
  const sheets=[
-  [L('汇总','Summary'),summary,[29,53]],
-  [L('库存核对','Reconciliation'),rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
-  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,35,22,22,18,18,17,17,31,19,65,23,25,25,22],{textColumns:[2,3,6,7,8]}],
-  [L('异常记录','Exceptions'),exception,[18,24,17,21,43,40,20,20,18,18,18,35,22,22,18,18,17,17,31,20,72,20,24,22],{textColumns:[2,3,6,7,8]}]
+  [L('汇总','Summary'),summary.map(row=>row.length===2?[...row,'']:row),[29,53,36]],
+  [L('库存核对','Reconciliation'),rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22,36],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
+  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,18,17,19,65,23,25,25,22,36],{textColumns:[2,3,6,7,8]}]
  ];
  const zip=new JSZip();
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>');
@@ -669,13 +667,13 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  sheets.forEach(([,data,widths,opts],i)=>zip.file('xl/worksheets/sheet'+(i+1)+'.xml',sheetXML(data,widths,opts)));
  // A genuine Office Open XML spreadsheet is a ZIP *container* internally.  Wrap
  // it with the XLSX media type, rather than JSZip's default application/zip.
- // This downloads ONE workbook (four tabs), never separate sheet files.
+ // This downloads ONE workbook (three tabs), never separate sheet files.
  const bytes=await zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:6}});
  if(bytes.length<4||bytes[0]!==0x50||bytes[1]!==0x4b||bytes[2]!==0x03||bytes[3]!==0x04)throw Error('Excel 工作簿格式验证失败');
  const xlsxType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
  const workbook=new Blob([bytes],{type:xlsxType});
  revokeUrl(workbook,'TMC_Stock_Take_'+stamp()+'.xlsx');
- msg(reportLabel('已下载 Excel 文件，内含四个工作表。请直接用表格软件打开，不要解压。','Excel file downloaded with four worksheets. Open it directly in Microsoft Excel; do not unzip.'));
+ msg(reportLabel('已下载 Excel 文件，内含三个工作表。请直接用表格软件打开，不要解压。','Excel file downloaded with three worksheets. Open it directly in Microsoft Excel; do not unzip.'));
  }catch(e){console.error(e);msg('Excel 导出失败：'+e.message)}
 }
 function exportJson(){revokeUrl(new Blob([JSON.stringify({version:2,exportedAt:now(),state},null,2)],{type:'application/json'}),'TMC_StockTake_Backup_'+stamp()+'.json');msg('JSON 备份已下载')}
