@@ -538,17 +538,58 @@ function locationExceptionCount(r,history){
 // notation. The formula contains ONLY validated digits and evaluates to text
 // when opening the CSV directly in Excel; true XLSX exports use text cells.
 function csvTextId(value){const s=String(value??'');return /^\d{10,}$/.test(s)?'="'+s+'"':s}
+// V1.3.31: build operational reports in the currently selected UI language.
+// ERP-owned product descriptions, specs, numbers and scanned QR values are never translated.
+function reportEnglish(){return window.StockTakeI18n?.language==='en'}
+function reportLabel(zh,en){return reportEnglish()?en:zh}
+function reportState(key){
+ const states={
+  done:['完成','Complete'],pending:['未盘点','Not Counted'],short:['数量不足','Short Quantity'],over:['数量超出','Excess Quantity'],
+  accepted:['已盘点','Counted'],counted_variance:['已盘点·位置差异','Counted - Location Variance'],counted_multi:['已盘点·多储位','Counted - Multiple Locations'],
+  duplicate:['重复扫描','Duplicate Scan'],unmatched:['未找到对应库存','No ERP Match'],invalid:['二维码错误','Invalid QR'],
+  mismatch:['数量不符','Quantity Mismatch'],ambiguous:['库存项目待选择','ERP Row Selection Required'],legacy:['旧记录需复核','Legacy Record - Review Required']
+ };
+ return reportLabel(...(states[key]||['异常','Exception']));
+}
+function reportScanState(h){
+ if(h.quantityMismatch||(h.status==='mismatch'&&/数量|quantity|weight|净重/i.test(h.message||'')))return reportLabel('数量不符','Quantity Mismatch');
+ if(COUNTABLE_STATUSES.has(h.status)&&!isCounted(h))return reportLabel('旧记录需复核','Legacy Record - Review Required');
+ return reportState(h.status);
+}
+function reportERPNoLot(h){return h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||reportLabel('无批号','No Lot No.')):(h.lot||'')}
+function reportExceptionNote(h){
+ const original=String(h.message||'');
+ if(!reportEnglish())return original;
+ const translated=tr(original);
+ if(!/[\u3400-\u9fff]/.test(translated))return translated;
+ // Legacy and less-common diagnostics can contain untranslated dynamic fragments.
+ // Keep the original in saved records, but present an English-only diagnostic in the export.
+ const labels={unmatched:'No matching ERP inventory row for the scanned part/lot/weight.',duplicate:'Duplicate label; quantity was not counted again.',
+  invalid:'The scanned QR data are invalid.',mismatch:'Scanned quantity does not match a single ERP inventory row.',
+  counted_variance:'Counted; actual warehouse or location differs from ERP.',
+  counted_multi:'Counted once; multiple actual locations require manual verification.',
+  ambiguous:'Several ERP rows match; manual selection is required.',legacy:'Legacy scan requires verification.'};
+ return labels[h.status]||'Please review this scan and its ERP/location details.';
+}
+function reportHeaders(){
+ const L=reportLabel;
+ return {
+  reconciliation:[L('状态','Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('仓库','Warehouse'),L('储位','Location'),L('批号','Lot No.'),L('ERP库存数量（千克）','ERP Quantity (KG)'),L('已扫描数量（千克）','Scanned Quantity (KG)'),L('数量差异（千克）','Variance (KG)'),L('已扫描标签数','Scanned Labels'),L('储位异常标签数','Location Exception Labels'),L('实际仓库及储位（异常）','Actual Warehouse / Location (Exceptions)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)')],
+  scan:[L('扫描时间','Scanned At'),L('扫描状态','Status'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('实际仓库','Actual Warehouse'),L('全部实际储位','Actual Locations (All)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('二维码储位不参与核对','QR Location Not Compared'),L('其他实际储位','Additional Actual Locations'),L('净重（千克）','Net Weight (KG)'),L('原始二维码','Raw QR'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('二维码与ERP数量差异（千克）','QR Minus ERP (KG)'),L('单张数量核对结果','Exact Quantity Result')],
+  exceptions:[L('异常类别','Exception Type'),L('扫描时间','Scanned At'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('实际仓库','Actual Warehouse'),L('全部实际储位','Actual Locations (All)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('二维码储位不参与核对','QR Location Not Compared'),L('其他实际储位','Additional Actual Locations'),L('净重（千克）','Net Weight (KG)'),L('异常说明','Exception Note'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('单张数量核对结果','Exact Quantity Result')]
+ };
+}
 function exportCsv(){if(!state.inventory.length){msg('请先导入 ERP 报表');return}
- let head=['状态 Status','料件編號 Part No.','品名 Description','規格 Spec','倉庫 Warehouse','儲位 Location','批號 Lot','ERP Qty (KG)','Scanned Qty (KG)','Variance (KG)','Scanned Labels','Location Exception Labels','Actual Warehouse / Location (Exceptions)','Manual Racking (reference only)','Manual Row (reference only)'];
+ let head=reportHeaders().reconciliation;
  let history=state.history;
  let rows=exportRows().map(r=>[
-  statusInfo(r.status)[0],csvTextId(r.part),r.name,r.spec,r.warehouse,r.location,r.lot,
+  reportState(r.status),csvTextId(r.part),r.name,r.spec,r.warehouse,r.location,r.lot,
   displayNumber(r.quantity),displayNumber(r.scanned),displayNumber(r.difference),r.count,
   locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow')
  ]);
  let content='\uFEFF'+[head,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n');
  revokeUrl(new Blob([content],{type:'text/csv;charset=utf-8'}),'TMC_Stock_Take_'+stamp()+'.csv');
- msg('已导出 CSV：料号保留完整数字；Excel 彩色状态请使用「导出 Excel」');
+ msg(reportLabel('已导出 CSV：料号保留完整数字。','CSV exported; full part numbers are preserved.'));
 }
 function xesc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')}
 function excelCol(i){let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s}
@@ -587,16 +628,37 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  try{
  const rows=exportRows(),history=state.history,qtyChecks=historicalQuantityChecks();
  const counts={done:rows.filter(r=>r.status==='done').length,pending:rows.filter(r=>r.status==='pending').length,short:rows.filter(r=>r.status==='short').length,over:rows.filter(r=>r.status==='over').length};
- const summary=[['Stock Take Summary','Value'],['ERP file',state.reportName],['Import time',state.importedAt],['Export time',now()],['ERP inventory lines',rows.length],['Completed',counts.done],['Not yet counted',counts.pending],['Unmatched single label quantities',history.filter(h=>recordStatus(h)[0]==='数量不符').length],['Over quantity',counts.over],['Counted scans (incl. location variance)',history.filter(isCounted).length],['Records requiring review',history.filter(h=>!isCounted(h)||h.status!=='accepted').length],['Counted location variances',history.filter(h=>isCounted(h)&&h.status==='counted_variance').length],['Counted multi-location groups',history.filter(h=>isCounted(h)&&h.status==='counted_multi').length],['Ambiguous ERP row',history.filter(h=>h.status==='ambiguous').length],['Older scans requiring recheck',history.filter(h=>COUNTABLE_STATUSES.has(h.status)&&!isCounted(h)).length],['Quantity tolerance (kg)',TOLERANCE],['Source',window.TMCCloud?.isActive()?'Supabase cloud':'Local browser data'],['Multiple actual rack groups',history.filter(h=>h.actualLocations?.length>1&&h.status!=='duplicate').length],['Multiple actual warehouse groups',history.filter(h=>savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).length>1&&h.status!=='duplicate').length],['Note','Strict ONE ERP row = ONE label. Part No. identifies ERP Description, then Lot and exact single-line Net KG must match. No accumulation.']];
- const rec=[['状态 Status','料件編號 Part No.','品名 Description','規格 Spec','倉庫 Warehouse','儲位 Location','批號 Lot','ERP Qty (KG)','Scanned Qty (KG)','Variance (KG)','Scanned Labels','Location Exception Labels','Actual Warehouse / Location (Exceptions)','Manual Racking (reference only)','Manual Row (reference only)'],...rows.map(r=>[statusInfo(r.status)[0],r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow')])];
- const scan=[['Scanned At','Status','Label No.','Part No.','品名 Description','規格 Spec','批號 Lot (ERP)','QR Lot (reference)','QR Warehouse (reference)','QR Location (reference)','Actual Warehouse','Actual Locations (all)','Manual Racking (reference only)','Manual Row (reference only)','ERP Warehouse','ERP Location','ERP in Actual','QR location not compared','Additional Locations','Net Weight (KG)','Raw QR','ERP Quantity (KG)','Matched Single Label Qty (KG)','QR minus ERP (KG)','Exact Quantity Result'],...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,recordStatus(h)[0],h.label||'',h.part||'',product.name,product.spec,h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||'无批号'):(h.lot||''),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?'YES':'NO'):'','NOT COMPARED',h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?'MATCH':'NOT MATCHED'):'']})];
- const exception=[['Type','Scan Time','Label No.','Part No.','品名 Description','規格 Spec','批號 Lot (ERP)','QR Lot (reference)','QR Warehouse (reference)','QR Location (reference)','Actual Warehouse','Actual Locations (all)','Manual Racking (reference only)','Manual Row (reference only)','ERP Warehouse','ERP Location','ERP in Actual','QR location not compared','Additional Locations','Net Weight (KG)','Note','ERP Quantity (KG)','Matched Single Label Qty (KG)','Exact Quantity Result'],...history.map((h,i)=>({...h,_qtyCheck:qtyChecks[i]})).filter(h=>!isCounted(h)||h.status!=='accepted').map(h=>{const product=exportScanProduct(h,state.inventory);return [recordStatus(h)[0],h.at,h.label||'',h.part||'',product.name,product.spec,h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||'无批号'):(h.lot||''),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?'YES':'NO'):'','NOT COMPARED',h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',tr(h.message||''),h._qtyCheck?.erp??'',h._qtyCheck?.scanned??'',h._qtyCheck?(h._qtyCheck.valid?'MATCH':'NOT MATCHED'):'']})];
- // Keep only the four operational report sheets requested by the warehouse.
+ const L=reportLabel,headers=reportHeaders();
+ const summary=[
+  [L('盘点汇总','Stock Take Summary'),L('数值','Value')],
+  [L('ERP报表文件','ERP File'),state.reportName],
+  [L('导入时间','Import Time'),state.importedAt],
+  [L('导出时间','Export Time'),now()],
+  [L('ERP库存项目数','ERP Inventory Lines'),rows.length],
+  [L('已完成项目数','Completed'),counts.done],
+  [L('尚未盘点项目数','Not Yet Counted'),counts.pending],
+  [L('单张数量不符记录数','Single-Label Quantity Mismatches'),history.filter(h=>h.quantityMismatch||(h.status==='mismatch'&&/数量|quantity|weight|净重/i.test(h.message||''))).length],
+  [L('数量超出项目数','Over Quantity'),counts.over],
+  [L('有效扫描数（含储位差异）','Counted Scans (Incl. Location Variances)'),history.filter(isCounted).length],
+  [L('需要复核记录数','Records Requiring Review'),history.filter(h=>!isCounted(h)||h.status!=='accepted').length],
+  [L('已计入的储位差异记录数','Counted Location Variances'),history.filter(h=>isCounted(h)&&h.status==='counted_variance').length],
+  [L('已计入的多储位记录数','Counted Multi-Location Groups'),history.filter(h=>isCounted(h)&&h.status==='counted_multi').length],
+  [L('无法唯一分配的ERP项目数','Ambiguous ERP Rows'),history.filter(h=>h.status==='ambiguous').length],
+  [L('需重新核对的旧扫描数','Legacy Scans Requiring Review'),history.filter(h=>COUNTABLE_STATUSES.has(h.status)&&!isCounted(h)).length],
+  [L('数量允许误差（千克）','Quantity Tolerance (KG)'),TOLERANCE],
+  [L('数据来源','Data Source'),window.TMCCloud?.isActive()?L('云端数据库','Supabase Cloud'):L('本机浏览器数据','Local Browser Data')],
+  [L('多实际储位扫描组数','Multiple Actual Location Groups'),history.filter(h=>h.actualLocations?.length>1&&h.status!=='duplicate').length],
+  [L('多实际仓库扫描组数','Multiple Actual Warehouse Groups'),history.filter(h=>savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).length>1&&h.status!=='duplicate').length],
+  [L('盘点规则说明','Stock Take Rules'),L('一笔ERP库存只对应一张标签；严格核对料号、批号及单张净重，不累计不同标签的重量。无ERP批号时按无批号规则核对。','ONE ERP inventory row matches ONE QR label. Check part number, lot (when present) and single-label net weight. Never combine weights from different labels. Blank ERP lots use the no-lot matching rule.')]
+ ];
+ const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow')])];
+ const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',L('不参与核对','Not Compared'),h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',h.raw||'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'']})];
+ const exception=[headers.exceptions,...history.map((h,i)=>({...h,_qtyCheck:qtyChecks[i]})).filter(h=>!isCounted(h)||h.status!=='accepted').map(h=>{const product=exportScanProduct(h,state.inventory);return [reportScanState(h),h.at,h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.actualWarehouse||'',h.actualLocation||'',h.manualRacking||'',h.manualRow||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',L('不参与核对','Not Compared'),h.positionChecks?.extraLocations?.join(', ')||'',Number.isFinite(h.weight)?h.weight:'',reportExceptionNote(h),h._qtyCheck?.erp??'',h._qtyCheck?.scanned??'',h._qtyCheck?(h._qtyCheck.valid?L('符合','Match'):L('不符合','Not Matched')):'']})];
  const sheets=[
-  ['Summary',summary,[29,53]],
-  ['Reconciliation',rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
-  ['ScanHistory',scan,[23,17,17,21,43,40,20,20,16,18,18,35,22,22,18,18,17,17,31,19,65,23,25,25,22],{textColumns:[2,3,6,7,8]}],
-  ['Exceptions',exception,[18,24,17,21,43,40,20,20,18,18,18,35,22,22,18,18,17,17,31,20,72,20,24,22],{textColumns:[2,3,6,7,8]}]
+  [L('汇总','Summary'),summary,[29,53]],
+  [L('库存核对','Reconciliation'),rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
+  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,35,22,22,18,18,17,17,31,19,65,23,25,25,22],{textColumns:[2,3,6,7,8]}],
+  [L('异常记录','Exceptions'),exception,[18,24,17,21,43,40,20,20,18,18,18,35,22,22,18,18,17,17,31,20,72,20,24,22],{textColumns:[2,3,6,7,8]}]
  ];
  const zip=new JSZip();
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>');
@@ -613,7 +675,7 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const xlsxType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
  const workbook=new Blob([bytes],{type:xlsxType});
  revokeUrl(workbook,'TMC_Stock_Take_'+stamp()+'.xlsx');
- msg('已直接下载一个 Excel (.xlsx) 文件，内含 4 个工作表。请用 Microsoft Excel 或 Excel Online 打开，不要解压。');
+ msg(reportLabel('已下载 Excel 文件，内含四个工作表。请直接用表格软件打开，不要解压。','Excel file downloaded with four worksheets. Open it directly in Microsoft Excel; do not unzip.'));
  }catch(e){console.error(e);msg('Excel 导出失败：'+e.message)}
 }
 function exportJson(){revokeUrl(new Blob([JSON.stringify({version:2,exportedAt:now(),state},null,2)],{type:'application/json'}),'TMC_StockTake_Backup_'+stamp()+'.json');msg('JSON 备份已下载')}
