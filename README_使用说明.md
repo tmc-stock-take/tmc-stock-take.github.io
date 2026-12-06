@@ -223,7 +223,7 @@ ERP Inventory Reconciliation now sorts the latest successfully counted Complete 
 - 不修改 ERP 核对、扫码结果、Supabase 云端同步或本地数据。
 
 
-## V1.3.32 — ERP 无批号盘点
+## V1.3.37 — ERP 无批号盘点
 
 - 允许 ERP 批号为空的库存行导入。原始批号保持空值，系统界面使用“无批号 / No Lot”提示。
 - 有批号的 ERP 行继续按料号、批号和单笔净重严格核对；无完全同批号的 ERP 行时，才允许同料号的空批号 ERP 行参与单笔重量比对。
@@ -232,7 +232,7 @@ ERP Inventory Reconciliation now sorts the latest successfully counted Complete 
 - ScanHistory 与 Exceptions 分开显示 ERP 批号和 QR 批号，空 ERP 批号标记“无批号”。
 - 本次不修改云端数据库结构；上传新 ERP 报表前务必导出既有数据备份。
 
-## V1.3.32：Excel 报表语言跟随系统设置
+## V1.3.37：Excel 报表语言跟随系统设置
 
 - 在系统选择「中文」时，导出的四个工作表名称、表头、状态与统计内容使用中文：汇总、库存核对、扫描记录、异常记录。
 - 选择 English 时，导出 Summary、Reconciliation、ScanHistory、Exceptions，栏位名称、状态与系统生成的统计说明使用英文。
@@ -242,8 +242,16 @@ ERP Inventory Reconciliation now sorts the latest successfully counted Complete 
 - 本版本不修改 Supabase 表、扫码判定、库存计重和历史记录。
 
 
-## V1.3.32 — Excel 导出格式调整
+## V1.3.37 — Excel 导出格式调整
 - Excel 仅导出三张工作表：汇总（Summary）、库存核对（Reconciliation）、扫描记录（ScanHistory）。不再导出异常记录（Exceptions）工作表。
 - ScanHistory 移除六个字段：Actual Warehouse、Actual Locations (All)、Manual Racking (Reference Only)、Manual Row (Reference Only)、QR Location Not Compared、Additional Actual Locations。保留其余 ERP、QR、数量核对字段。
 - 每张工作表最后新增空白备注栏：中文「备注」、英文「Remark」。供用户导出后手工填写，不向系统或 Supabase 回写。
 - CSV 库存核对报表也追加备注栏。原始盘点记录和 ERP 扫码核对逻辑不变。
+
+## V1.3.37 Excel 导出调整
+扫描记录工作表的原始二维码栏移动至单张数量核对结果栏之后、备注栏之前；中文和英文导出均生效。其余数据和功能不变。
+
+
+## V1.3.37 — Excel 导出单元格边框
+
+Summary、Reconciliation、ScanHistory（三张中英文工作表）的所有表头及数据单元格均添加浅灰色细边框；空白单元格和 Remark 栏也保留完整边框。既有数据、状态样式、筛选和冻结首行保持不变。
