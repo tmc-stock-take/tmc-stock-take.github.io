@@ -569,6 +569,20 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
 }
 function revokeUrl(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 function exportRows(){const sums=scannedSum();return state.inventory.map(r=>{let s=sums.get(keyOf(r))||{sum:0,count:0},diff=round3(s.sum-r.quantity);return {...r,scanned:s.sum,difference:diff,count:s.count,status:classify(r,s.sum)}})}
+// Reconciliation Label No.: link only approved, counted QR scans to the
+// exact ERP inventory row, including warehouse, location and ERP lot.
+// Never infer from Part No. alone; pending or rejected scans have no label.
+function reconciliationLabels(history){
+ const byERP=new Map();
+ for(const h of history){
+  if(!isCounted(h)||!h.label)continue;
+  const key=countedKey(h);
+  if(!byERP.has(key))byERP.set(key,new Set());
+  byERP.get(key).add(String(h.label));
+ }
+ return byERP;
+}
+function labelForERP(row,labelsByERP){return [...(labelsByERP.get(keyOf(row))||[])].join(', ')}
 function csvCell(v){let s=String(v??'');if(!/^="\d{10,}"$/.test(s)&&(/^[=+@\t\r]/.test(s)||s.startsWith('-')&&!/^-\d+(?:\.\d+)?$/.test(s)))s="'"+s;return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
 // Reconciliation is per ERP row. Only a SCANNED label whose actual warehouse
 // AND one of its actual rack codes exactly match this ERP row may populate the
@@ -629,15 +643,15 @@ function reportExceptionNote(h){
 function reportHeaders(){
  const L=reportLabel;
  return {
-  reconciliation:[L('状态','Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('仓库','Warehouse'),L('储位','Location'),L('批号','Lot No.'),L('ERP库存数量（千克）','ERP Quantity (KG)'),L('已扫描数量（千克）','Scanned Quantity (KG)'),L('数量差异（千克）','Variance (KG)'),L('已扫描标签数','Scanned Labels'),L('储位异常标签数','Location Exception Labels'),L('实际仓库及储位（异常）','Actual Warehouse / Location (Exceptions)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('备注','Remark')],
+  reconciliation:[L('状态','Status'),L('料件编号','Part No.'),L('标签编号','Label No.'),L('品名','Description'),L('规格','Specification'),L('仓库','Warehouse'),L('储位','Location'),L('批号','Lot No.'),L('ERP库存数量（千克）','ERP Quantity (KG)'),L('已扫描数量（千克）','Scanned Quantity (KG)'),L('数量差异（千克）','Variance (KG)'),L('已扫描标签数','Scanned Labels'),L('储位异常标签数','Location Exception Labels'),L('实际仓库及储位（异常）','Actual Warehouse / Location (Exceptions)'),L('手动货架（仅供参考）','Manual Racking (Reference Only)'),L('手动排位（仅供参考）','Manual Row (Reference Only)'),L('备注','Remark')],
   scan:[L('扫描时间','Scanned At'),L('扫描状态','Status'),L('标签编号','Label No.'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('ERP批号','ERP Lot No.'),L('二维码批号（参考）','QR Lot No. (Reference)'),L('二维码仓库（参考）','QR Warehouse (Reference)'),L('二维码储位（参考）','QR Location (Reference)'),L('ERP仓库','ERP Warehouse'),L('ERP储位','ERP Location'),L('ERP储位在实际清单中','ERP Location in Actual List'),L('净重（千克）','Net Weight (KG)'),L('ERP数量（千克）','ERP Quantity (KG)'),L('匹配单张标签重量（千克）','Matched Single Label Qty (KG)'),L('二维码与ERP数量差异（千克）','QR Minus ERP (KG)'),L('单张数量核对结果','Exact Quantity Result'),L('备注','Remark')]
  };
 }
 function exportCsv(){if(!state.inventory.length){msg('请先导入 ERP 报表');return}
  let head=reportHeaders().reconciliation;
- let history=state.history;
+ let history=state.history,labelsByERP=reconciliationLabels(history);
  let rows=exportRows().map(r=>[
-  reportState(r.status),csvTextId(r.part),r.name,r.spec,r.warehouse,r.location,r.lot,
+  reportState(r.status),csvTextId(r.part),csvTextId(labelForERP(r,labelsByERP)),r.name,r.spec,r.warehouse,r.location,r.lot,
   displayNumber(r.quantity),displayNumber(r.scanned),displayNumber(r.difference),r.count,
   locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''
  ]);
@@ -685,7 +699,7 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  try{
  const rows=exportRows(),history=state.history,qtyChecks=historicalQuantityChecks();
  const counts={done:rows.filter(r=>r.status==='done').length,pending:rows.filter(r=>r.status==='pending').length,short:rows.filter(r=>r.status==='short').length,over:rows.filter(r=>r.status==='over').length};
- const L=reportLabel,headers=reportHeaders();
+ const L=reportLabel,headers=reportHeaders(),labelsByERP=reconciliationLabels(history);
  const summary=[
   [L('盘点汇总','Stock Take Summary'),L('数值','Value'),L('备注','Remark')],
   [L('ERP报表文件','ERP File'),state.reportName],
@@ -708,12 +722,12 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
   [L('多实际仓库扫描组数','Multiple Actual Warehouse Groups'),history.filter(h=>savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).length>1&&h.status!=='duplicate').length],
   [L('盘点规则说明','Stock Take Rules'),L('一笔ERP库存只对应一张标签；严格核对料号、批号及单张净重，不累计不同标签的重量。无ERP批号时按无批号规则核对。','ONE ERP inventory row matches ONE QR label. Check part number, lot (when present) and single-label net weight. Never combine weights from different labels. Blank ERP lots use the no-lot matching rule.')]
  ];
- const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''])];
+ const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,labelForERP(r,labelsByERP),r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''])];
  const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'','']})];
 
  const sheets=[
   [L('汇总','Summary'),summary.map(row=>row.length===2?[...row,'']:row),[29,53,36]],
-  [L('库存核对','Reconciliation'),rec,[17,23,43,40,16,18,22,18,20,20,16,20,38,22,22,36],{textColumns:[1,6],statusKeys:rows.map(r=>r.status)}],
+  [L('库存核对','Reconciliation'),rec,[17,23,18,43,40,16,18,22,18,20,20,16,20,38,22,22,36],{textColumns:[1,2,7],statusKeys:rows.map(r=>r.status)}],
   [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,18,17,19,23,25,25,22,36],{textColumns:[2,3,6,7,8]}]
  ];
  const zip=new JSZip();
