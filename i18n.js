@@ -1,4 +1,4 @@
-/* Stock Take V1.3.38: complete English UI and messages. Imported ERP values remain unchanged. */
+/* Stock Take V1.3.40: complete English UI and messages. Imported ERP values remain unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
@@ -15,9 +15,28 @@ const raw = [
 ['六位小数 / 6 decimals','6 decimal places'],
 ['ERP 无匹配','No ERP Match'],
 ['数量不符','Quantity Mismatch'],
-// V1.3.38: English fixes plus UI cleanup controls.
+// V1.3.40: English fixes plus UI cleanup controls.
+['✓ Racking / Row 切换成功','✓ Racking / Row switched successfully'],
+['当前 ','Current '],
+['。之后扫描使用新备注，之前记录不变。','. Future scans will use the new notes; previous records remain unchanged.'],
+['请先完成或取消待选择的 ERP 库存项目，再更换 Racking / Row','Complete or cancel the pending ERP inventory selection before changing Racking / Row.'],
+['实际仓库或储位尚未确认。请先到 ERP 导入页面确认位置','The actual warehouse or location has not been confirmed. Please confirm it on the ERP Import page first.'],
+['请先在 ERP 导入页面确认实际仓库和储位','Please confirm the actual warehouse and location on the ERP Import page first.'],
+['已切换 Racking ','Switched Racking '],
+['实际记录多个仓库：','Multiple actual warehouses: '],
+['；未指定唯一仓库，净重只计一次','; no single warehouse has been assigned, so the net weight is counted only once'],
+['不在实际仓库清单 ',' is not in the actual warehouse list '],
+['ERP 导入页面','ERP Import page'],
+['实际仓库和储位','actual warehouse and location'],
+['显示','Show'],
+['重复记录','Duplicates'],
+['重复扫描','Duplicate Scan'],
+['异常 / 重复','Duplicates'],
+['已直接下载一个 Excel (.xlsx) 文件，内含 4 个工作表。请用 Microsoft Excel 或 Excel Online 打开，不要解压。','Excel (.xlsx) downloaded with 4 worksheets. Open it in Microsoft Excel or Excel Online; do not unzip.'],
+['已直接下载一个 Excel (.xlsx) 文件，内含 3 个工作表。请用 Microsoft Excel 或 Excel Online 打开，不要解压。','Excel (.xlsx) downloaded with 3 worksheets. Open it in Microsoft Excel or Excel Online; do not unzip.'],
+['隐藏','Hide'],
 ["例如 A001, B002, L002","e.g. A001, B002, L002"],
-["TMC Stock Take V1.3.38 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.38 · Local mode stores data only on this device; after cloud sign-in, ERP and scan records are stored in Supabase · Export Excel/JSON backups regularly"],
+["TMC Stock Take V1.3.40 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.40 · Local mode stores data only on this device; after cloud sign-in, ERP and scan records are stored in Supabase · Export Excel/JSON backups regularly"],
 ["上传的 ERP 报表找不到料号 ","Part No. not found in the imported ERP report: "],
 [" / 批号 "," / Lot No. "],
 ["；本次未盘点。","; this scan was not counted."],
@@ -277,7 +296,7 @@ const raw = [
 ['准备就绪','Ready'],['请先导入 ERP 报表，并确认实际盘点位置。','Import an ERP report and confirm the physical stock location first.'],
 ['示例 QR：','Sample QR: '],['。相机需要 HTTPS（例如 GitHub Pages）或 localhost；若浏览器不支持 QR 相机识别，可以使用 2D 扫描枪或手动输入。','. Camera scanning requires HTTPS (such as GitHub Pages) or localhost. If your browser does not support QR recognition, use a 2D scanner or manual entry.'],
 ['④ ERP 盘点比对 / Inventory Reconciliation','④ ERP Inventory Reconciliation'],['按项目显示 ERP 数量、已扫描重量及差异','Compare ERP quantity, scanned weight and variance by stock item'],
-['只看差异','Show Discrepancies'],['显示全部','Show All'],['全部状态','All Statuses'],['已完成','Completed'],['待盘点','Not Counted'],['数量不足','Short Quantity'],['数量超出','Excess Quantity'],['全部扫描','All Scans'],['有效扫描','Valid Scans'],['异常 / 重复','Exceptions / Duplicates'],
+['只看差异','Show Discrepancies'],['显示全部','Show All'],['全部状态','All Statuses'],['已完成','Completed'],['待盘点','Not Counted'],['数量不足','Short Quantity'],['数量超出','Excess Quantity'],['全部扫描','All Scans'],['有效扫描','Valid Scans'],['异常 / 重复','Duplicates'],
 ['状态','Status'],['料号 Part No.','Part No.'],['料号','Part No.'],['品名 Description','Description'],['规格','Specification'],['仓库','Warehouse'],['储位','Location'],['批号','Lot No.'],['ERP 数量','ERP Quantity'],['扫描重量','Scanned Weight'],['差异 (实-账)','Difference (Actual − ERP)'],['标签数','Label Count'],['请先导入报表','Please import the ERP report first'],
 ['⑤ 扫描记录 / Scan History','⑤ Scan History'],['保存每个标签编号、重量、时间与异常原因','Records label number, weight, scan time and any exceptions'],['清空扫描记录','Clear Scan History'],
 ['扫描时间','Scanned At'],['结果','Result'],['标签仓库','QR Warehouse'],['标签储位','QR Location'],['实际仓库','Actual Warehouse'],['实际储位','Actual Location'],['ERP 仓库','ERP Warehouse'],['ERP 储位','ERP Location'],['净重 KG','Net Weight KG'],['差异 / 备注','Difference / Notes'],['操作','Action'],['删除','Delete'],['暂无扫描记录','No scan history yet'],
@@ -341,6 +360,8 @@ function translate(value){
  const s=String(value??'');if(lang!=='en'||!/[\u3400-\u9fff]/.test(s))return s;
  const exact=dictionary.get(s);if(exact!==undefined)return exact;
  if(/^有 \d+ 笔相同料号、批号与单笔数量的 ERP 记录。/.test(s))return s.replace(/^有 (\d+) 笔相同料号、批号与单笔数量的 ERP 记录。为避免误分配，须选择正确 ERP 仓库和储位。$/, 'There are $1 ERP rows with the same part number, lot number and individual quantity. Select the correct ERP warehouse and location to prevent misallocation.');
+ if(/^ERP 仓库 (.+) 不在实际仓库清单 (.+) 中$/.test(s))return s.replace(/^ERP 仓库 (.+) 不在实际仓库清单 (.+) 中$/, 'ERP warehouse $1 is not in the actual warehouse list $2');
+ if(/^ERP 储位 (.+) 与实际位置 (.+) 不一致$/.test(s))return s.replace(/^ERP 储位 (.+) 与实际位置 (.+) 不一致$/, 'ERP location $1 differs from actual locations $2');
  return patterns.reduce((acc,[from,to])=>acc.includes(from)?acc.split(from).join(to):acc,s);
 }
 function apply(){

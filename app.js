@@ -545,7 +545,7 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
  let history=state.history.filter(h=>{
   if(histFilter==='all')return true;
   if(histFilter==='accepted')return isCounted(h);
-  if(histFilter==='exception')return !isCounted(h)||h.status!=='accepted';
+  if(histFilter==='duplicate')return h.status==='duplicate';
   if(histFilter==='no_erp')return h.status==='unmatched'&&!isQuantityMismatch(h);
   if(histFilter==='quantity_mismatch')return isQuantityMismatch(h);
   return true;
@@ -565,6 +565,7 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
  $('historySummary').textContent=history.length+' 笔记录';
  $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td class="namecol">'+safe(historyERPDetails(h)?.name||'—')+'</td><td class="namecol">'+safe(historyERPDetails(h)?.spec||'—')+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="17" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
  if(history.length>500)$('historySummary').textContent+='（仅显示最新 500 笔，导出包含全部）';
+ $('toggleRecon').textContent=tr($('reconTableWrap').hidden?'显示':'隐藏');
  updateSortHeaders();
 }
 function revokeUrl(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
@@ -865,7 +866,7 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  attachSortHeader('historyBody',historySortFields,historySort);
  $('showDiscrepancy').addEventListener('click',()=>{invFilter='issues';$('statusFilter').value='all';render()});
  $('showAllRows').addEventListener('click',()=>{invFilter='all';$('statusFilter').value='all';$('searchInventory').value='';render()});
- $('toggleRecon').addEventListener('click',()=>{const wrap=$('reconTableWrap');const hidden=!wrap.hidden;wrap.hidden=hidden;$('toggleRecon').textContent=hidden?tr('显示') : tr('隐藏')});
+ $('toggleRecon').addEventListener('click',()=>{const wrap=$('reconTableWrap');const hidden=!wrap.hidden;wrap.hidden=hidden;$('toggleRecon').textContent=tr(hidden?'显示':'隐藏')});
  $('scanComparison').addEventListener('click',e=>{if(e.target.closest('#hideComparisonBtn'))renderComparison(null)});
  $('historyBody').addEventListener('click',e=>{let btn=e.target.closest('button[data-delete-id]');if(btn)deleteHistory(Number(btn.dataset.deleteId))});
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;$('installBtn').hidden=false});
