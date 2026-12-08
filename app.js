@@ -23,6 +23,7 @@ let db=null, state={version:2,inventory:[],history:[],reportName:'',importedAt:'
 let parsed=null, dataFile='', cameraStream=null, videoFrame=null, detector=null, lastScanText='', lastScanAt=0, scanLock=false, deferredInstall=null;
 let invFilter='all';
 let inventorySort={column:null,direction:1}, historySort={column:null,direction:1};
+let selectedInventoryRowKey=null; // view-only: selected ERP row persists across render and sorting
 let pendingERPScan=null; // UI-only pending scan; not counted or sent to cloud until a row is selected
 let loadPromise;
 function normalizeHeader(s){return String(s??'').toLowerCase().normalize('NFKC').replace(/[\s\p{P}\p{S}_]/gu,'')}
@@ -538,7 +539,7 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
  });
  if(inventorySort.column)filtered=sortByColumn(filtered,inventorySort,(r,k)=>k==='status'?statusInfo(r.status)[0]:r[k]);
  $('tableSummary').textContent=filtered.length+' / '+total+' 项记录';
- $('inventoryBody').innerHTML=filtered.length?filtered.slice(0,1500).map(r=>'<tr><td>'+pill(r.status)+'</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.spec)+'</td><td>'+safe(r.warehouse)+'</td><td>'+safe(r.location)+'</td><td>'+safe(r.lot)+'</td><td class="num">'+displayNumber(r.quantity)+'</td><td class="num">'+displayNumber(r.scanned)+'</td><td class="num '+(r.difference<0?'amber-text':r.difference>0?'red-text':'green-text')+'">'+displayNumber(r.difference)+'</td><td>'+r.count+'</td></tr>').join(''):'<tr><td colspan="11" class="blank">'+tr(total?'目前筛选没有项目':'请先导入 ERP 报表')+'</td></tr>';
+ $('inventoryBody').innerHTML=filtered.length?filtered.slice(0,1500).map(r=>'<tr class="erp-selectable-row'+(selectedInventoryRowKey===keyOf(r)?' erp-row-selected':'')+'" tabindex="0" aria-selected="'+(selectedInventoryRowKey===keyOf(r))+'" data-erp-row-key="'+encodeURIComponent(keyOf(r))+'"><td>'+pill(r.status)+'</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.spec)+'</td><td>'+safe(r.warehouse)+'</td><td>'+safe(r.location)+'</td><td>'+safe(r.lot)+'</td><td class="num">'+displayNumber(r.quantity)+'</td><td class="num">'+displayNumber(r.scanned)+'</td><td class="num '+(r.difference<0?'amber-text':r.difference>0?'red-text':'green-text')+'">'+displayNumber(r.difference)+'</td><td>'+r.count+'</td></tr>').join(''):'<tr><td colspan="11" class="blank">'+tr(total?'目前筛选没有项目':'请先导入 ERP 报表')+'</td></tr>';
  if(filtered.length>1500)$('tableSummary').textContent+='（画面只显示前 1500 项，导出包含全部）';
  let histFilter=$('historyFilter').value;
  const isQuantityMismatch=h=>!!h.quantityMismatch||(h.status==='mismatch'&&/数量|quantity|weight|净重/i.test(h.message||''));
@@ -868,6 +869,19 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  $('showAllRows').addEventListener('click',()=>{invFilter='all';$('statusFilter').value='all';$('searchInventory').value='';render()});
  $('toggleRecon').addEventListener('click',()=>{const wrap=$('reconTableWrap');const hidden=!wrap.hidden;wrap.hidden=hidden;$('toggleRecon').textContent=tr(hidden?'显示':'隐藏')});
  $('scanComparison').addEventListener('click',e=>{if(e.target.closest('#hideComparisonBtn'))renderComparison(null)});
+ // Clicking/tapping a reconciliation row only selects it visually; it never scans or changes ERP quantities.
+ function chooseInventoryRow(target){
+  const row=target.closest('tr[data-erp-row-key]');
+  if(!row||!$('inventoryBody').contains(row))return;
+  selectedInventoryRowKey=decodeURIComponent(row.dataset.erpRowKey);
+  for(const item of $('inventoryBody').querySelectorAll('tr[data-erp-row-key]')){
+   const selected=item===row;
+   item.classList.toggle('erp-row-selected',selected);
+   item.setAttribute('aria-selected',String(selected));
+  }
+ }
+ $('inventoryBody').addEventListener('click',e=>chooseInventoryRow(e.target));
+ $('inventoryBody').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseInventoryRow(e.target)}});
  $('historyBody').addEventListener('click',e=>{let btn=e.target.closest('button[data-delete-id]');if(btn)deleteHistory(Number(btn.dataset.deleteId))});
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;$('installBtn').hidden=false});
  $('installBtn').addEventListener('click',async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$('installBtn').hidden=true});
