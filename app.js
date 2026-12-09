@@ -24,6 +24,7 @@ let parsed=null, dataFile='', cameraStream=null, videoFrame=null, detector=null,
 let invFilter='all';
 let inventorySort={column:null,direction:1}, historySort={column:null,direction:1};
 let selectedInventoryRowKey=null; // view-only: selected ERP row persists across render and sorting
+let selectedHistoryRowKey=null; // view-only: selected scan persists across sorting and filtering
 let pendingERPScan=null; // UI-only pending scan; not counted or sent to cloud until a row is selected
 let loadPromise;
 function normalizeHeader(s){return String(s??'').toLowerCase().normalize('NFKC').replace(/[\s\p{P}\p{S}_]/gu,'')}
@@ -564,7 +565,7 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
  if(historySort.column)history=sortByColumn(history,historySort,(h,k)=>k==='scanStatus'?recordStatus(h)[0]:k==='erpLot'?(h.erpLot??h.lot):k==='name'||k==='spec'?(historyERPDetails(h)?.[k]||''):h[k]);
  const qtyChecks=historicalQuantityChecks(),historyCheckMap=new Map(state.history.map((r,i)=>[r.id,qtyChecks[i]]));
  $('historySummary').textContent=history.length+' 笔记录';
- $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td class="namecol">'+safe(historyERPDetails(h)?.name||'—')+'</td><td class="namecol">'+safe(historyERPDetails(h)?.spec||'—')+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="17" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
+ $('historyBody').innerHTML=history.length?history.slice(0,500).map(h=>'<tr class="history-selectable-row'+(selectedHistoryRowKey===String(h.id)?' history-row-selected':'')+'" tabindex="0" aria-selected="'+(selectedHistoryRowKey===String(h.id))+'" data-history-row-id="'+encodeURIComponent(String(h.id))+'"><td>'+safe(h.at)+'</td><td>'+scanQuantityPill(h,historyCheckMap.get(h.id))+'</td><td>'+safe(h.label)+'</td><td>'+safe(h.part)+'</td><td class="namecol">'+safe(historyERPDetails(h)?.name||'—')+'</td><td class="namecol">'+safe(historyERPDetails(h)?.spec||'—')+'</td><td>'+safe(h.warehouse)+'</td><td>'+safe(h.location)+'</td><td>'+safe(h.actualWarehouse||'—')+'</td><td>'+safe(h.actualLocation||'—')+'</td><td>'+safe(h.manualRacking||'—')+'</td><td>'+safe(h.manualRow||'—')+'</td><td>'+safe(h.erpWarehouse||'—')+'</td><td>'+safe(h.erpLocation||'—')+'</td><td>'+safe(h.erpLot!==undefined&&h.erpLot!==null?(h.erpLot||tr('无批号')):h.lot)+'</td><td class="num">'+(Number.isFinite(h.weight)?displayNumber(h.weight):'—')+'</td><td><button class="btn small-btn danger" data-delete-id="'+h.id+'">'+tr('删除')+'</button></td></tr>').join(''):'<tr><td colspan="17" class="blank">'+tr('暂无扫描记录')+'</td></tr>';
  if(history.length>500)$('historySummary').textContent+='（仅显示最新 500 笔，导出包含全部）';
  $('toggleRecon').textContent=tr($('reconTableWrap').hidden?'显示':'隐藏');
  updateSortHeaders();
@@ -882,7 +883,28 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  }
  $('inventoryBody').addEventListener('click',e=>chooseInventoryRow(e.target));
  $('inventoryBody').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseInventoryRow(e.target)}});
- $('historyBody').addEventListener('click',e=>{let btn=e.target.closest('button[data-delete-id]');if(btn)deleteHistory(Number(btn.dataset.deleteId))});
+ // Select the scan record without altering its data. Delete remains a separate action.
+ function chooseHistoryRow(target){
+  const row=target.closest('tr[data-history-row-id]');
+  if(!row||!$('historyBody').contains(row))return;
+  selectedHistoryRowKey=decodeURIComponent(row.dataset.historyRowId);
+  for(const item of $('historyBody').querySelectorAll('tr[data-history-row-id]')){
+   const selected=item===row;
+   item.classList.toggle('history-row-selected',selected);
+   item.setAttribute('aria-selected',String(selected));
+  }
+ }
+ $('historyBody').addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-delete-id]');
+  if(btn){deleteHistory(Number(btn.dataset.deleteId));return}
+  chooseHistoryRow(e.target);
+ });
+ $('historyBody').addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key===' ')&&!e.target.closest('button')){
+   const row=e.target.closest('tr[data-history-row-id]');
+   if(row){e.preventDefault();chooseHistoryRow(row)}
+  }
+ });
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;$('installBtn').hidden=false});
  $('installBtn').addEventListener('click',async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$('installBtn').hidden=true});
  window.addEventListener('pagehide',stopCamera);

@@ -262,11 +262,16 @@ Summary、Reconciliation、ScanHistory（三张中英文工作表）的所有表
 在导出的库存核对工作表中，料件编号后新增“标签编号 / Label No.”。仅引用已成功计入且与该 ERP 行料号、ERP 批号、仓库及储位完全一致的扫描标签；未盘点项目留空。CSV 库存核对导出同步调整。保留现有单张标签计重、Excel 边框、中英文切换和其他报表结构。
 
 
-## V1.3.41 — Scan History Duplicates / English UI
+## V1.3.42 — Scan History Duplicates / English UI
 - Scan History 筛选「重复扫描 / Duplicates」仅显示 `status=duplicate` 的扫描记录。
 - Excel 下载提示及 ERP 核对表 Hide / Show 按当前语言显示。
 - 不修改历史扫描记录、ERP 核对规则、云端同步或 Excel 报表数据。
 
 
-## V1.3.41 — ERP Inventory Reconciliation 选中行高亮
+## V1.3.42 — ERP Inventory Reconciliation 选中行高亮
 点击或在平板触摸 ERP 核对表的一行时，整行显示明显浅蓝色底色和蓝色边框。选中状态在排序或扫描刷新后继续按 ERP 料号、仓库、储位、批号精确保持；本功能只改变界面，不修改盘点数据。
+
+
+## V1.3.42 — 扫描记录选中行高亮
+
+扫描记录中点击任意记录，整行显示浅蓝底色、深蓝上下边框及左侧蓝色标记。选中记录以扫描记录 ID 关联，在排序、筛选或重新渲染后维持选择（若不在当前筛选结果中则暂时不显示）。点击删除按钮仍只执行原有删除操作，不触发行选择；不会修改扫描数据、ERP 核对或云端数据。
