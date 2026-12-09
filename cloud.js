@@ -117,6 +117,29 @@ async function insertScan(raw,chosenKey=null){ensure();
  await loadRemote();window.StockTakeCore.showCloudScan(rec);
  return rec;
 }
+async function updateTrackerMetadata(ledger,hidden){
+ ensure();
+ if(!batch)throw Error(t('云端没有当前盘点任务。','No active cloud stock take.'));
+ const currentBatchId=batch.id;
+ // Use the latest batch inventory as the source to avoid overwriting a
+ // newer scan/import state with an out-of-date local copy.
+ const {data:latest,error:readError}=await client.from('stocktake_batches').select('inventory').eq('id',currentBatchId).eq('owner_id',user.id).single();
+ if(readError)throw readError;
+ const inventory=Array.isArray(latest?.inventory)?latest.inventory:[];
+ if(!inventory.length)throw Error(t('云端库存资料为空。','The cloud inventory is empty.'));
+ const saved=Array.isArray(inventory[0].__trackerHiddenKeys)?inventory[0].__trackerHiddenKeys:[];
+ const mergedHidden=[...new Set([...saved,...hidden])];
+ const existing=Array.isArray(inventory[0].__pendingTracker)?inventory[0].__pendingTracker:ledger;
+ const identity=r=>[r.part,r.warehouse,r.location,r.lot||''].map(v=>String(v??'').normalize('NFKC').trim().replace(/^['\"“”]+|['\"“”]+$/g,'').replace(/\s+/g,'').toUpperCase()).join('\u001f');
+ const removed=new Set(mergedHidden);
+ const updated=inventory.map((row,i)=>i===0?{
+   ...row,__pendingTracker:existing.filter(r=>!removed.has(identity(r))),__trackerHiddenKeys:mergedHidden
+ }:row);
+ const {data:written,error}=await client.from('stocktake_batches').update({inventory:updated}).eq('id',currentBatchId).eq('owner_id',user.id).select('id');
+ if(error)throw error;
+ if(!Array.isArray(written)||written.length!==1)throw Error(t('云端删除没有成功保存，请检查数据库权限。','Cloud tracking change was not saved; check database permissions.'));
+ await loadRemote();
+}
 async function deleteScan(cloudId){ensure();if(!batch||!cloudId)throw Error('Missing scan ID');const {error}=await client.from('stocktake_scans').delete().eq('id',cloudId).eq('batch_id',batch.id);if(error)throw error;await loadRemote()}
 async function clearScans(){ensure();if(!batch)return;const {error}=await client.from('stocktake_scans').delete().eq('batch_id',batch.id).eq('owner_id',user.id);if(error)throw error;await loadRemote()}
 async function clearAll(){ensure();const {error}=await client.from('stocktake_batches').delete().eq('owner_id',user.id);if(error)throw error;batch=null;await loadRemote()}
@@ -129,6 +152,6 @@ function installEvents(){
  $('cloudSignOut').addEventListener('click',signOut);$('cloudRefreshBtn').addEventListener('click',()=>{if(enabled)loadRemote().catch(showError)});
  $('cloudPassword').addEventListener('keydown',e=>{if(e.key==='Enter')signIn(false)});
 }
-window.TMCCloud={start,isActive,importInventory,insertScan,deleteScan,clearScans,clearAll,savePosition};
+window.TMCCloud={start,isActive,importInventory,insertScan,deleteScan,clearScans,clearAll,savePosition,updateTrackerMetadata};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installEvents);else installEvents();
 })();

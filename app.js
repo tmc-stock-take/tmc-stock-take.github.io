@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.30: blank ERP lot support with exact-lot priority and distinct ERP/QR lot tracking. */
+/* TMC Stock Take V1.3.47: pending inventory cross-location tracker; preserves exact ERP/QR matching. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -19,7 +19,7 @@ const ALIASES = {
  unit:['庫存單位','库存单位','單位','单位','unit','uom','baseunit']
 };
 const TOLERANCE=0.001;
-let db=null, state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null};
+let db=null, state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[]};
 let parsed=null, dataFile='', cameraStream=null, videoFrame=null, detector=null, lastScanText='', lastScanAt=0, scanLock=false, deferredInstall=null;
 let invFilter='all';
 let inventorySort={column:null,direction:1}, historySort={column:null,direction:1};
@@ -97,7 +97,7 @@ async function initialize(){db=await openDb();let restored=await readStore();if(
    state.history=state.history.map(h=>h.status==='accepted'?{...h,status:'legacy',message:'V1.0 旧记录（没有实际位置），请到对应实际储位重新扫描；旧重量不计入 V1.1 三方已盘点数'}:h);
    state.version=2;state.activeLocation=null;await saveStore();
   }
- }restorePositionInputs();render();if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+ }state.trackerHiddenKeys=state.trackerHiddenKeys||trackerHiddenFromInventory(state.inventory);restorePositionInputs();render();if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
  await window.TMCCloud?.start();
 }
 function groupInventory(rows){let map=new Map(),count=0;
@@ -200,13 +200,26 @@ async function filePicked(file){if(!file)return;
 }
 async function confirmImport(){if(!parsed)return;
  let map={};for(let [key,title,required] of FIELDS){let v=$('map_'+key).value;if(required&&!v){msg('请指定必要栏位：'+title);return}map[key]=v?Number(v.slice(1)):-1}
- let s=parsed.current,source=s.rows.slice(s.headerIndex+1).map(row=>Object.fromEntries(FIELDS.map(([key])=>[key,map[key]>=0?row[map[key]]??'':''])));
+ let source=parsed.current.rows.slice(parsed.current.headerIndex+1).map(row=>Object.fromEntries(FIELDS.map(([key])=>[key,map[key]>=0?row[map[key]]??'':''])));
  let result=groupInventory(source);
  if(!result.inventory.length){msg('未找到有效资料：请检查品名、料号、仓库、储位和数量。批号可以留空。');return}
- if(window.TMCCloud?.isActive()){try{const ok=await window.TMCCloud.importInventory({inventory:result.inventory,reportName:dataFile,importedAt:now()});if(ok){parsed=null;$('mappingPanel').classList.remove('show');$('reportFile').value='';renderComparison(null);notice('云端 ERP 报表已导入','已同步到云端，可以从手机登录同一账号进行盘点。','good')}}catch(e){msg('云端导入失败：'+e.message)}return}
- if(state.inventory.length&&!withConfirm('导入新 ERP 报表会清除目前盘点记录（'+state.history.length+' 笔）。建议先导出备份。是否继续？'))return;
- closeERPChoice();state.inventory=result.inventory;state.history=[];state.reportName=dataFile;state.importedAt=now();state.nextId=1;state.activeLocation=null;parsed=null;restorePositionInputs();renderComparison(null);
- $('mappingPanel').classList.remove('show');$('reportFile').value='';await saveStore();render();notice('成功导入 ERP 报表',`共读取 ${result.importedLines} 行，合并后 ${result.inventory.length} 项库存。可以开始扫描标签。`,'good');
+ const ledger=resolvedTracker(),carry=ledger.length>0;
+ let inventory=result.inventory;
+ try{if(carry)inventory=carryInventoryIntoNewReport(inventory);if(carry||trackerHiddenKeys().length)inventory=inventoryWithTracker(inventory,ledger)}catch(e){msg(e.message);return}
+ if(carry&&!withConfirm('新储位报表将与之前保留的未盘点库存合并；当前扫描记录将存入旧阶段（本机为备份历史，云端为旧批次）。请先导出 Excel／JSON 备份。确定继续？'))return;
+ if(!carry&&state.inventory.length&&!window.TMCCloud?.isActive()&&!withConfirm('导入新 ERP 报表会清除目前盘点记录（'+state.history.length+' 笔）。建议先导出备份。是否继续？'))return;
+ // Rows actually uploaded for the NEW area are counted in the five summary cards.
+ // Previous pending rows stay available for cross-location matching, but only
+ // appear in the separate PendingTracking summary.
+ const prepared=carry?inventoryWithTracker(inventory,ledger):inventory.map(r=>({...r,__currentStage:true}));
+ if(window.TMCCloud?.isActive()){
+  try{const ok=await window.TMCCloud.importInventory({inventory:prepared,reportName:dataFile,importedAt:now()});
+   if(ok){parsed=null;$('mappingPanel').classList.remove('show');$('reportFile').value='';renderComparison(null);notice('云端 ERP 报表已导入','已同步到云端，可以从手机登录同一账号进行盘点。','good')}
+  }catch(e){msg('云端导入失败：'+e.message)}return;
+ }
+ if(carry)state.archivedSessions=[...(state.archivedSessions||[]),{at:now(),reportName:state.reportName,inventory:state.inventory,history:state.history}];
+ closeERPChoice();state.inventory=prepared;state.history=[];state.pendingTracker=carry?ledger:[];state.reportName=dataFile;state.importedAt=now();state.nextId=1;state.activeLocation=null;parsed=null;restorePositionInputs();renderComparison(null);
+ $('mappingPanel').classList.remove('show');$('reportFile').value='';await saveStore();render();notice('成功导入 ERP 报表',`共读取 ${result.importedLines} 行，合并后 ${prepared.length} 项库存（包括保留的未盘点项目）。可以开始扫描标签。`,'good');
 }
 function parseScan(raw){let text=String(raw||'').trim();if(!text)throw Error('扫描内容为空');
  let items=text.split('|').map(x=>x.trim()).filter((x,i,a)=>!(i===a.length-1&&!x));
@@ -516,11 +529,94 @@ function attachSortHeader(tableId,fields,sort){
  head.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sortFrom(e.target)}});
  updateSortHeaders();
 }
-function render(){const sums=scannedSum(),total=state.inventory.length,items=state.inventory.map(r=>{const s=sums.get(keyOf(r))||{sum:0,count:0};return {...r,scanned:s.sum,count:s.count,difference:round3(s.sum-r.quantity),status:classify(r,s.sum)}});
- let done=items.filter(x=>x.status==='done').length,over=items.filter(x=>x.status==='over').length,exceptions=state.history.filter(h=>!isCounted(h)||h.status!=='accepted').length;
- $('countTotal').textContent=total;$('countDone').textContent=done;$('countPending').textContent=items.filter(x=>x.status==='pending'||x.status==='short').length;
- $('countIssues').textContent=over+exceptions;$('countScans').textContent=state.history.filter(isCounted).length;
- $('progressFill').style.width=(total?done/total*100:0)+'%';$('progressLabel').textContent=tr('完成率 ')+(total?Math.round(done/total*100):0)+'%（'+done+' / '+total+' 项）';
+// Selections are UI-only keys; they never alter ERP inventory or counted scans.
+const selectedTrackerKeys=new Set();
+let trackerDeletionBusy=false;
+function visibleTrackerRows(){
+ const ledger=resolvedTracker(),filter=$('crossTrackerFilter').value;
+ return ledger.filter(r=>filter==='all'||(filter==='found'?!!r.foundLabel:!r.foundLabel));
+}
+function updateTrackerSelectionUI(){
+ const keys=visibleTrackerRows().map(trackerIdentity);
+ const all=$('trackerSelectAll'),bulk=$('trackerBulkDelete'),clear=$('trackerClearSelection'),count=$('trackerSelectedCount');
+ if(!all||!bulk||!clear||!count)return;
+ const selectedVisible=keys.filter(k=>selectedTrackerKeys.has(k)).length;
+ all.checked=keys.length>0&&selectedVisible===keys.length;
+ all.indeterminate=selectedVisible>0&&selectedVisible<keys.length;
+ all.disabled=trackerDeletionBusy||keys.length===0;
+ bulk.disabled=trackerDeletionBusy||selectedTrackerKeys.size===0;
+ clear.disabled=trackerDeletionBusy||selectedTrackerKeys.size===0;
+ count.textContent=tr('已选择 ')+selectedTrackerKeys.size+tr(' 笔');
+ $('crossTrackerBody').querySelectorAll('input[data-tracker-select]').forEach(c=>{
+  const checked=selectedTrackerKeys.has(decodeURIComponent(c.dataset.trackerSelect));
+  c.checked=checked;c.disabled=trackerDeletionBusy;
+  c.closest('tr')?.classList.toggle('tracker-selected',checked);
+ });
+}
+function renderCrossTracker(){
+ const ledger=resolvedTracker(),summary=$('crossTrackerSummary'),details=$('crossTrackerDetails');
+ if(!summary||!details)return;
+ const valid=new Set(ledger.map(trackerIdentity));
+ for(const key of selectedTrackerKeys)if(!valid.has(key))selectedTrackerKeys.delete(key);
+ const has=ledger.length>0;
+ summary.hidden=!has;
+ if(!has){details.hidden=true;const button=$('crossTrackerDetailsBtn');if(button)button.setAttribute('aria-expanded','false')}
+ const found=ledger.filter(r=>!!r.foundLabel).length;
+ $('crossTrackerOriginal').textContent=ledger.length;
+ $('crossTrackerFound').textContent=found;
+ $('crossTrackerMissing').textContent=ledger.length-found;
+ const visible=visibleTrackerRows();
+ $('crossTrackerBody').innerHTML=visible.map(r=>{
+  const key=encodeURIComponent(trackerIdentity(r));
+  const chosen=selectedTrackerKeys.has(trackerIdentity(r));
+  return '<tr'+(chosen?' class="tracker-selected"':'')+'><td><input class="tracker-row-check" type="checkbox" data-tracker-select="'+key+'" aria-label="'+safe(tr('选择追踪记录')+' '+r.part+' / '+r.location)+'"'+(chosen?' checked':'')+'></td><td>'+ 
+   (r.foundLabel?(r.multipleLocations?tr('已找到·多储位待确认'):tr('已找到')):tr('未盘点'))+
+   '</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.lot||tr('无批号'))+
+   '</td><td>'+safe(r.warehouse+' / '+r.location)+'</td><td>'+safe(r.foundLabel?(r.foundWarehouse+' / '+r.foundLocation):'—')+
+   '</td><td>'+safe(r.foundLabel||'—')+'</td><td>'+safe(r.foundAt||'—')+'</td></tr>';
+ }).join('')||'<tr><td class="blank" colspan="9">'+tr('没有符合筛选的追踪项目')+'</td></tr>';
+ $('crossTrackerDetailSummary').textContent=tr('显示追踪记录：')+visible.length+' / '+ledger.length;
+ updateTrackerSelectionUI();
+}
+function currentStageInventory(){
+ const rows=state.inventory;
+ if(!rows.length)return [];
+ // Legacy V1.3.47 persisted batches lack __currentStage. Infer the old
+ // carried entries from the pending ledger. Explicit markers take priority.
+ const tracked=new Set(trackerRows().map(trackerIdentity));
+ return rows.filter(r=>r.__currentStage===true ||
+   (r.__currentStage!==false && !(tracked.size&&tracked.has(keyOf(r)))));
+}
+function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=sums.get(keyOf(r))||{sum:0,count:0};return {...r,scanned:s.sum,count:s.count,difference:round3(s.sum-r.quantity),status:classify(r,s.sum)}});
+ // ERP Reconciliation continues showing both present and carried inventory,
+ // so workers can still locate and count old pending items. Only the five
+ // stage cards exclude items that were carried from prior locations.
+ const stageKeys=new Set(currentStageInventory().map(keyOf));
+ const stageItems=items.filter(r=>stageKeys.has(keyOf(r)));
+ const stageTotal=stageItems.length, total=items.length;
+ let done=stageItems.filter(x=>x.status==='done').length,
+     over=stageItems.filter(x=>x.status==='over').length;
+ const exceptions=state.history.filter(h=>{
+  if(isCounted(h))return h.status!=='accepted'&&stageKeys.has(countedKey(h));
+  const exact=state.inventory.find(r=>keyOf(r)===countedKey(h));
+  return !exact||stageKeys.has(keyOf(exact));
+ }).length;
+ const handoffSummary=$('locationHandoffSummary');
+ if(handoffSummary){
+  const current=state.activeLocation;
+  const locationLabels=current?savedLocations(current):[];
+  const warehouseLabels=current?savedWarehouses(current):[];
+  const currentScans=current?state.history.filter(h=>isCounted(h)&&
+    savedWarehouses({warehouses:h.actualWarehouses,warehouse:h.actualWarehouse}).some(w=>warehouseLabels.includes(w))&&
+    savedLocations({locations:h.actualLocations,location:h.actualLocation}).some(l=>locationLabels.includes(l))).length:0;
+  handoffSummary.textContent=current?tr('当前盘点位置：')+positionDescription(current)+' · '+tr('本位置已计入标签：')+currentScans+' · '+tr('整体已完成：')+items.filter(x=>x.status==='done').length+' / '+total:
+    tr('请先确认实际仓库及储位。');
+  $('finishLocationBtn').disabled=!current||!state.inventory.length;
+ }
+ $('countTotal').textContent=stageTotal;$('countDone').textContent=done;$('countPending').textContent=stageItems.filter(x=>x.status==='pending'||x.status==='short').length;
+ $('countIssues').textContent=over+exceptions;$('countScans').textContent=state.history.filter(h=>isCounted(h)&&stageKeys.has(countedKey(h))).length;
+ renderCrossTracker();
+ $('progressFill').style.width=(stageTotal?done/stageTotal*100:0)+'%';$('progressLabel').textContent=tr('本阶段完成率 ')+(stageTotal?Math.round(done/stageTotal*100):0)+'%（'+done+' / '+stageTotal+' 项）';
  $('warehouseOptions').innerHTML=[...new Set(state.inventory.map(x=>x.warehouse))].sort().map(x=>'<option value="'+safe(x)+'"></option>').join('');
  $('reportInfo').innerHTML=state.reportName?'<span><strong>'+safe(state.reportName)+'</strong><br><span class="muted">'+safe(state.importedAt)+' · '+total+tr(' 个合并库存项目')+'</span></span><span class="pill ok">'+tr('报表已导入')+'</span>':'<span class="muted">'+tr('尚未导入报表')+'</span>';
  // Latest successfully counted ERP row goes first, then earlier completed rows.
@@ -571,6 +667,113 @@ function render(){const sums=scannedSum(),total=state.inventory.length,items=sta
  updateSortHeaders();
 }
 function revokeUrl(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+// Pending-item cross-location tracker: a source ERP row stays identified by its
+// full ERP key. A QR can resolve it only after a successful ONE-label ERP count.
+// Legacy data without a tracker continues to work unchanged.
+function trackerIdentity(row){return keyOf(row)}
+function trackerEntry(row,source){return {
+ part:row.part,name:row.name||'',spec:row.spec||'',warehouse:row.warehouse,location:row.location,
+ lot:row.lot||'',quantity:Number(row.quantity)||0,unit:row.unit||'KG',
+ sourceWarehouse:source?.warehouse||'',sourceLocation:source?.location||'',
+ recordedAt:now(),foundAt:'',foundWarehouse:'',foundLocation:'',foundLabel:'',multipleLocations:false
+}}
+function trackerHiddenKeys(){return Array.isArray(state.trackerHiddenKeys)?state.trackerHiddenKeys:[]}
+function trackerRows(){const hidden=new Set(trackerHiddenKeys());return (Array.isArray(state.pendingTracker)?state.pendingTracker:[]).filter(r=>!hidden.has(trackerIdentity(r)))}
+// Persist manual removals separately so handoff and future exports cannot
+// silently recreate a record removed from the pending-tracking register.
+function persistTrackerMetadata(inventory,ledger=trackerRows(),hidden=trackerHiddenKeys()){
+ return inventory.map((r,i)=>i===0?{...r,__pendingTracker:ledger,__trackerHiddenKeys:hidden}:({...r}));
+}
+function trackerHiddenFromInventory(inventory){const v=inventory?.[0]?.__trackerHiddenKeys;return Array.isArray(v)?v:[]}
+async function deleteSelectedTrackerEntries(){
+ if(trackerDeletionBusy)return;
+ const visible=new Map(trackerRows().map(r=>[trackerIdentity(r),r]));
+ const entries=[...selectedTrackerKeys].filter(key=>visible.has(key)).map(key=>visible.get(key));
+ if(!entries.length){selectedTrackerKeys.clear();updateTrackerSelectionUI();return}
+ const question=tr('确定移除已选择的 ')+entries.length+tr(' 笔跨储位追踪记录？只删除追踪资料，不影响 ERP 库存及扫描记录。');
+ if(!window.confirm(question))return;
+ const removed=new Set(entries.map(trackerIdentity));
+ const nextHidden=[...new Set([...trackerHiddenKeys(),...removed])];
+ const nextTracker=trackerRows().filter(r=>!removed.has(trackerIdentity(r)));
+ const nextInventory=persistTrackerMetadata(state.inventory,nextTracker,nextHidden);
+ trackerDeletionBusy=true;updateTrackerSelectionUI();
+ try{
+  if(window.TMCCloud?.isActive()){
+   // One Supabase update for all selected rows. Display refreshes only after success.
+   await window.TMCCloud.updateTrackerMetadata(nextTracker,nextHidden);
+  }else{
+   // Keep a snapshot for rollback if device persistence fails.
+   const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,inventory:state.inventory};
+   state.pendingTracker=nextTracker;state.trackerHiddenKeys=nextHidden;state.inventory=nextInventory;
+   try{await saveStore()}catch(e){Object.assign(state,previous);throw e}
+  }
+  selectedTrackerKeys.clear();
+  msg(tr('已移除 ')+entries.length+tr(' 笔追踪记录；ERP 库存与扫描记录保持不变。'));
+ }catch(e){console.error(e);msg(tr('批量删除追踪记录失败：')+(e?.message||String(e)))}
+ finally{trackerDeletionBusy=false;render()}
+}
+
+function trackerMatchMap(ledger=trackerRows(),history=state.history){
+ const found=new Map(),unresolved=ledger.filter(x=>!x.foundLabel);
+ const byKey=new Map(unresolved.map(x=>[trackerIdentity(x),x]));
+ for(const h of history){
+  if(!isCounted(h))continue;
+  let target=byKey.get(countedKey(h));
+  if(!target){
+   // The next ERP import can use a different ERP rack for a formerly pending
+   // item. Only a UNIQUE part+lot+single-label weight candidate is safe.
+   const candidate=unresolved.filter(x=>cleanCode(x.part)===cleanCode(h.part)&&
+     (cleanCode(x.lot)===cleanCode(h.erpLot??h.lot)||(!x.lot&&cleanCode(x.part)===cleanCode(h.part)))&&
+     Math.abs(round3(x.quantity-Number(h.weight)))<=TOLERANCE);
+   if(candidate.length===1)target=candidate[0];
+  }
+  if(target&&!found.has(trackerIdentity(target)))found.set(trackerIdentity(target),{
+   foundAt:h.at||'',foundWarehouse:h.actualWarehouse||'',foundLocation:h.actualLocation||'',
+   foundLabel:h.label||'',multipleLocations:(h.actualLocations?.length||0)>1||(h.actualWarehouses?.length||0)>1
+  });
+ }
+ return found;
+}
+function resolvedTracker(){
+ const live=trackerMatchMap();
+ return trackerRows().map(r=>({...r,...(r.foundLabel?{}:(live.get(trackerIdentity(r))||{}))}));
+}
+function pendingInventoryForHandoff(){
+ const sums=scannedSum(),foundPreviouslyPending=trackerMatchMap();
+ return state.inventory.filter(r=>{
+  const k=keyOf(r);
+  // A carried item found through a NEW ERP rack must not be carried again.
+  if(foundPreviouslyPending.has(k))return false;
+  return !(Math.abs(round3((sums.get(k)?.sum||0)-r.quantity))<=TOLERANCE&&sums.has(k));
+ });
+}
+function buildTrackerForHandoff(){
+ let ledger=resolvedTracker(),seen=new Set(ledger.map(trackerIdentity)),hidden=new Set(trackerHiddenKeys());
+ for(const r of pendingInventoryForHandoff()){
+  const k=trackerIdentity(r);
+  if(!seen.has(k)&&!hidden.has(k)){ledger.push(trackerEntry(r,state.activeLocation));seen.add(k)}
+ }
+ return ledger;
+}
+function inventoryWithTracker(inventory,ledger){
+ return persistTrackerMetadata(inventory,ledger,trackerHiddenKeys());
+}
+function trackerFromInventory(inventory){
+ const v=inventory?.[0]?.__pendingTracker;
+ return Array.isArray(v)?v:[];
+}
+function carryInventoryIntoNewReport(incoming){
+ const existing=pendingInventoryForHandoff();
+ const merged=incoming.map(r=>({...r,__currentStage:true})),map=new Map(merged.map((r,i)=>[keyOf(r),i]));
+ for(const old of existing){
+  const key=keyOf(old);
+  if(map.has(key)){
+   if(Math.abs(round3(merged[map.get(key)].quantity-old.quantity))>TOLERANCE)
+    throw Error(tr('新报表与保留库存有相同料号、仓库、储位及批号，但数量不同。请核对后再导入。'));
+  }else{map.set(key,merged.length);merged.push({...old,__currentStage:false})}
+ }
+ return merged;
+}
 function exportRows(){const sums=scannedSum();return state.inventory.map(r=>{let s=sums.get(keyOf(r))||{sum:0,count:0},diff=round3(s.sum-r.quantity);return {...r,scanned:s.sum,difference:diff,count:s.count,status:classify(r,s.sum)}})}
 // Reconciliation Label No.: link only approved, counted QR scans to the
 // exact ERP inventory row, including warehouse, location and ERP lot.
@@ -728,10 +931,20 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,labelForERP(r,labelsByERP),r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''])];
  const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'','']})];
 
+ const trackingBase=resolvedTracker(),trackSeen=new Set(trackingBase.map(trackerIdentity)),hiddenTracker=new Set(trackerHiddenKeys());
+ // Include not-yet-counted items even on the first export before handoff.
+ for(const r of rows.filter(r=>r.status!=='done')){
+  if(!trackSeen.has(trackerIdentity(r))&&!hiddenTracker.has(trackerIdentity(r))){trackingBase.push(trackerEntry(r,state.activeLocation));trackSeen.add(trackerIdentity(r));}
+ }
+ const pendingSheet=[
+  [L('追踪状态','Tracking Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('原ERP仓库','Original ERP Warehouse'),L('原ERP储位','Original ERP Location'),L('批号','Lot No.'),L('ERP数量（千克）','ERP Qty (KG)'),L('原盘点仓库','Previous Stock Take Warehouse'),L('原盘点储位','Previous Stock Take Location'),L('发现的仓库','Found Warehouse'),L('发现的储位','Found Location'),L('标签编号','Label No.'),L('找到时间','Found At'),L('备注','Remark')],
+  ...trackingBase.map(r=>[r.foundLabel?(r.multipleLocations?L('已找到·多储位待确认','Found - Multiple Locations to Verify'):L('已找到','Found')):L('未盘点','Not Counted'),r.part,r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.sourceWarehouse,r.sourceLocation,r.foundWarehouse||'',r.foundLocation||'',r.foundLabel||'',r.foundAt||'',''])
+ ];
  const sheets=[
   [L('汇总','Summary'),summary.map(row=>row.length===2?[...row,'']:row),[29,53,36]],
   [L('库存核对','Reconciliation'),rec,[17,23,18,43,40,16,18,22,18,20,20,16,20,38,22,22,36],{textColumns:[1,2,7],statusKeys:rows.map(r=>r.status)}],
-  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,18,17,19,23,25,25,22,36],{textColumns:[2,3,6,7,8]}]
+  [L('扫描记录','ScanHistory'),scan,[23,17,17,21,43,40,20,20,16,18,18,18,17,19,23,25,25,22,36],{textColumns:[2,3,6,7,8]}],
+  [L('未盘点追踪','PendingTracking'),pendingSheet,[27,23,44,38,21,22,22,20,22,25,23,30,18,23,36],{textColumns:[1,4,5,6,8,9,10,11,12],statusKeys:trackingBase.map(r=>r.foundLabel?'done':'pending')}]
  ];
  const zip=new JSZip();
  zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('')+'</Types>');
@@ -742,20 +955,57 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  sheets.forEach(([,data,widths,opts],i)=>zip.file('xl/worksheets/sheet'+(i+1)+'.xml',sheetXML(data,widths,opts)));
  // A genuine Office Open XML spreadsheet is a ZIP *container* internally.  Wrap
  // it with the XLSX media type, rather than JSZip's default application/zip.
- // This downloads ONE workbook (three tabs), never separate sheet files.
+ // This downloads ONE workbook (four tabs), never separate sheet files.
  const bytes=await zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:6}});
  if(bytes.length<4||bytes[0]!==0x50||bytes[1]!==0x4b||bytes[2]!==0x03||bytes[3]!==0x04)throw Error('Excel 工作簿格式验证失败');
  const xlsxType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
  const workbook=new Blob([bytes],{type:xlsxType});
  revokeUrl(workbook,'TMC_Stock_Take_'+stamp()+'.xlsx');
- msg(reportLabel('已下载 Excel 文件，内含三个工作表。请直接用表格软件打开，不要解压。','Excel (.xlsx) downloaded with 3 worksheets. Open it in Microsoft Excel or Excel Online; do not unzip.'));
- }catch(e){console.error(e);msg('Excel 导出失败：'+e.message)}
+ msg(reportLabel('已下载 Excel 文件，内含四个工作表（含未盘点追踪）。请直接用表格软件打开，不要解压。','Excel (.xlsx) downloaded with 4 worksheets, including PendingTracking. Open it in Microsoft Excel or Excel Online; do not unzip.'));
+ return true;
+ }catch(e){console.error(e);msg('Excel 导出失败：'+e.message);return false}
+}
+// End only the current physical location session. Never delete scans or ERP rows.
+// The workbook is a cumulative snapshot; the next location continues the same ERP task.
+async function finishLocationAndMoveNext(){
+ const btn=$('finishLocationBtn');
+ if(!state.inventory.length||!state.activeLocation){msg('请先导入 ERP 并确认当前盘点位置');return}
+ if(pendingERPScan){msg('请先完成或取消待选择的 ERP 库存项目');return}
+ const pending=pendingInventoryForHandoff();
+ if(!pending.length){msg('所有 ERP 项目已盘点，没有可转到下一储位的未盘点记录。');return}
+ if(!withConfirm('将导出四份工作表的 Excel，并建立只保留未盘点库存的新盘点阶段。原阶段的已完成记录保存在本次 Excel 中，云端旧阶段也保留在历史任务里。请确保备份成功后再继续。'))return;
+ btn.disabled=true;
+ try{
+  const ok=await exportExcel();
+  if(!ok){msg('Excel 导出失败；原盘点资料未清空。');return}
+  const ledger=buildTrackerForHandoff();
+  const incoming=inventoryWithTracker(pending.map(r=>({...r,__currentStage:false})),ledger);
+  await stopCamera();closeERPChoice();
+  if(window.TMCCloud?.isActive()){
+   // Cloud creates a new batch, preserving the previous scans in the former
+   // batch. No database table migrations are needed.
+   const saved=await window.TMCCloud.importInventory({inventory:incoming,reportName:'Pending from '+(state.reportName||'ERP'),importedAt:now()});
+   if(!saved){msg('交接已取消，原盘点任务没有更动。');return}
+   state.pendingTracker=ledger;
+  }else{
+   state.archivedSessions=[...(state.archivedSessions||[]),{at:now(),reportName:state.reportName,inventory:state.inventory,history:state.history}];
+   state.pendingTracker=ledger;
+   state.inventory=incoming;state.history=[];state.nextId=1;state.reportName='Pending from '+(state.reportName||'ERP');state.importedAt=now();
+  }
+  state.activeLocation=null;
+  await saveStore();
+  for(const id of ['actualWarehouse','actualLocation','manualRacking','manualRow','quickRacking','quickRow'])$(id).value='';
+  updatePositionUI();quickSwitchUI(true);render();renderComparison(null);
+  window.TMCPageNav?.activate('import');$('actualWarehouse').focus({preventScroll:true});
+  msg('交接完成：只保留未盘点库存。可设置下一储位或上传下一份 ERP 报表；未盘点追踪表会记录找到的实际位置。');
+ }catch(e){console.error(e);msg('交接失败，原数据未主动清除：'+e.message)}
+ finally{btn.disabled=!state.activeLocation||!state.inventory.length}
 }
 function exportJson(){revokeUrl(new Blob([JSON.stringify({version:2,exportedAt:now(),state},null,2)],{type:'application/json'}),'TMC_StockTake_Backup_'+stamp()+'.json');msg('JSON 备份已下载')}
 async function importJson(file){if(window.TMCCloud?.isActive()){msg('云端模式不直接恢复 JSON，请先退出云端并在本机模式恢复。');$('backupInput').value='';return}
  try{let obj=JSON.parse(await file.text());let incoming=obj.state||obj;if(!Array.isArray(incoming.inventory)||!Array.isArray(incoming.history))throw Error('备份格式不正确');
  if(!withConfirm('恢复 JSON 备份会覆盖目前报表与盘点记录。确定继续？'))return;
- state={version:2,inventory:incoming.inventory,history:incoming.history.map(h=>(!incoming.version||incoming.version<2)&&h.status==='accepted'?{...h,status:'legacy',message:'旧版未验证实际位置；需重新盘点'}:h),reportName:incoming.reportName||'',importedAt:incoming.importedAt||'',nextId:incoming.nextId||1,activeLocation:incoming.version>=2?incoming.activeLocation||null:null};
+ state={version:2,inventory:incoming.inventory,history:incoming.history.map(h=>(!incoming.version||incoming.version<2)&&h.status==='accepted'?{...h,status:'legacy',message:'旧版未验证实际位置；需重新盘点'}:h),reportName:incoming.reportName||'',importedAt:incoming.importedAt||'',nextId:incoming.nextId||1,activeLocation:incoming.version>=2?incoming.activeLocation||null:null,pendingTracker:incoming.pendingTracker||trackerFromInventory(incoming.inventory),trackerHiddenKeys:incoming.trackerHiddenKeys||trackerHiddenFromInventory(incoming.inventory),archivedSessions:incoming.archivedSessions||[]};
   state.nextId=Math.max(0,...state.history.map(x=>Number(x.id)||0))+1;
   await saveStore();restorePositionInputs();render();msg('成功恢复 '+state.inventory.length+' 项库存和 '+state.history.length+' 笔扫描记录');
  }catch(e){msg('备份恢复失败：'+e.message)}finally{$('backupInput').value=''}}
@@ -770,7 +1020,7 @@ async function clearScans(){if(!state.history.length){msg('没有需要清空的
  state.history=[];await saveStore();render();notice('已清空扫描','ERP 库存资料保留，可以重新盘点。','warn')}
 async function clearAll(){if(!state.inventory.length&&!state.history.length){msg('目前没有盘点资料');return}if(!withConfirm('确定删除本机 ERP 报表以及所有扫描记录？建议先导出 Excel/JSON 备份。'))return;
  if(window.TMCCloud?.isActive()){if(!withConfirm('云端模式：此操作将删除当前账号的所有盘点任务及扫描记录，所有设备都会受到影响。确定永久删除？'))return;try{await window.TMCCloud.clearAll();notice('已清空云端盘点','所有设备上的云端盘点任务已删除。','warn')}catch(e){msg('清空云端失败：'+e.message)}return}
- await stopCamera();closeERPChoice();state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null};await saveStore();restorePositionInputs();render();notice('盘点资料已清空','请重新导入 ERP 库存报表。','warn')}
+ await stopCamera();closeERPChoice();state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[]};await saveStore();restorePositionInputs();render();notice('盘点资料已清空','请重新导入 ERP 库存报表。','warn')}
 function photoError(){msg('本浏览器未提供照片 QR 识别功能。请改用 Chrome Android 相机或 2D 扫描枪。')}
 async function detectPhoto(file){if(!file)return;
  try{if(!('BarcodeDetector'in window))return photoError();const bmp=await createImageBitmap(file);let dec=new BarcodeDetector({formats:['qr_code']});let found=await dec.detect(bmp);bmp.close?.();if(!found.length)throw Error('照片内未侦测到清晰的 QR Code');await performScan(found[0].rawValue)}catch(e){msg('照片读取失败：'+e.message)}finally{$('photoInput').value=''}
@@ -794,7 +1044,7 @@ async function toggleCamera(){if(cameraStream){await stopCamera();return}
  $('cameraVideo').srcObject=cameraStream;await $('cameraVideo').play();$('scannerPanel').classList.add('active');$('cameraBtn').textContent='关闭相机';scanFrames();
  }catch(e){await stopCamera();msg('相机无法启动：'+(e.name==='NotAllowedError'?'请允许浏览器使用相机':e.message))}
 }
-function addBackupButtons(){let buttons=document.querySelector('.headrow>.buttons');let btn=document.createElement('button');btn.className='btn';btn.textContent=tr('↓ JSON 备份');btn.id='backupBtn';
+function addBackupButtons(){let buttons=document.querySelector('#page-management .headrow>.buttons');let btn=document.createElement('button');btn.className='btn';btn.textContent=tr('↓ JSON 备份');btn.id='backupBtn';
  let trigger=document.createElement('label');trigger.className='btn';trigger.textContent=tr('↑ 恢复 JSON');trigger.htmlFor='backupInput';
  let input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.id='backupInput';input.hidden=true;buttons.insertBefore(btn,$('resetAll'));buttons.insertBefore(trigger,$('resetAll'));buttons.append(input);
  btn.addEventListener('click',exportJson);input.addEventListener('change',()=>importJson(input.files[0]));
@@ -804,6 +1054,7 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  $('demoBtn').addEventListener('click',async()=>{dataFile='Sample_ERP_Report.csv';parsed={current:candidateSheet({name:'Demo',rows:[['料件編號','品名','規格','倉庫編號','儲位','批號','庫存數量','庫存單位'],['5899951013108','Sweep keep Sample (-35 mesh)-Slag TRC-Mixed','Mixed','L002','3A1-113','20260617','190.300','KG']]})};showMapping();msg(tr('示例报表已读取，请确认导入'))});
  $('actualWarehouse').addEventListener('input',updatePositionUI);$('actualLocation').addEventListener('input',updatePositionUI);$('manualRacking').addEventListener('input',updatePositionUI);$('manualRow').addEventListener('input',updatePositionUI);
  $('confirmPosition').addEventListener('click',confirmPhysicalPosition);
+ $('finishLocationBtn').addEventListener('click',()=>{void finishLocationAndMoveNext()});
  $('quickRacking').addEventListener('input',quickSwitchChanged);$('quickRow').addEventListener('input',quickSwitchChanged);
  $('quickConfirmPosition').addEventListener('click',confirmQuickSwitch);
  for(const id of ['quickRacking','quickRow'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('quickConfirmPosition').click()}});
@@ -813,6 +1064,40 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  // The exact-length rule prevents a 6-decimal QR from being saved after only 3 digits.
  // No debounce/timer is used. A terminator Enter remains an immediate fallback.
  const scanInput=$('scanInput');
+ const scannerMode=$('scannerContinuousMode');
+ const scannerFocusStatus=$('scannerFocusStatus');
+ const scannerModeKey='tmc-scanner-continuous-mode-v1349';
+ try{scannerMode.checked=localStorage.getItem(scannerModeKey)!=='off'}catch(_){}
+ const scanPageActive=()=>!$('page-scan').hidden;
+ const refreshScannerMode=()=>{
+   const enabled=scannerMode.checked;
+   // inputmode=none suppresses Android soft keyboard without blocking most hardware HID scanners.
+   // Turn continuous mode off to type using the tablet's on-screen keyboard.
+   scanInput.setAttribute('inputmode',enabled?'none':'text');
+   scanInput.classList.toggle('scanner-focus-active',enabled);
+   scannerFocusStatus.textContent=tr(enabled?'扫描输入已就绪':'手动输入模式');
+   scannerFocusStatus.classList.toggle('off',!enabled);
+ };
+ const focusScanner=()=>{
+   if(!scannerMode.checked||!scanPageActive()||pendingERPScan||document.hidden)return;
+   // Do not steal focus while an operator is typing into another field.
+   const active=document.activeElement;
+   if(active&&active!==scanInput&&/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)&&active!==scannerMode)return;
+   try{scanInput.focus({preventScroll:true})}catch(_){scanInput.focus()}
+ };
+ refreshScannerMode();
+ scannerMode.addEventListener('change',()=>{
+   try{localStorage.setItem(scannerModeKey,scannerMode.checked?'on':'off')}catch(_){}
+   refreshScannerMode();if(scannerMode.checked)focusScanner();else scanInput.blur();
+ });
+ document.addEventListener('tmc:pagechange',e=>{if(e.detail?.page==='scan')focusScanner()});
+ window.addEventListener('focus',focusScanner);
+ // Some tablet browsers release the input when scrolling or tapping outside controls.
+ // Restore it only for non-interactive taps inside the scanning panel.
+ $('scanInput').closest('.card')?.addEventListener('pointerup',e=>{
+   if(!scannerMode.checked||e.target.closest('button,a,label,input,textarea,select,[role=button]'))return;
+   focusScanner();
+ });
  const precisionSelect=$('scannerWeightPrecision');
  const precisionStorageKey='tmc-scanner-weight-precision-v1328';
  try{const saved=localStorage.getItem(precisionStorageKey);if(['auto','3','6'].includes(saved))precisionSelect.value=saved}catch(_){}
@@ -844,7 +1129,7 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
    finally{
      scannerSubmitting=false;
      if(!pendingERPScan){
-       scanInput.focus({preventScroll:true});
+       if(scannerMode.checked)focusScanner();
        // A second scanner can type while the previous scan is being saved.
        // Preserve that text and process it if it is already complete.
        if(completeScannerQR(scanInput.value))void submitScannerInput(false);
@@ -857,13 +1142,35 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  scanInput.addEventListener('input',()=>{
    if(!scannerSubmitting&&!pendingERPScan&&completeScannerQR(scanInput.value))void submitScannerInput(false);
  });
- $('erpChoicePanel').addEventListener('click',e=>{let b=e.target.closest('[data-erp-choice]');if(b){confirmERPChoice(Number(b.dataset.erpChoice));return}if(e.target.closest('#cancelErpChoice'))closeERPChoice()});
+ $('erpChoicePanel').addEventListener('click',e=>{let b=e.target.closest('[data-erp-choice]');if(b){void confirmERPChoice(Number(b.dataset.erpChoice)).finally(()=>focusScanner());return}if(e.target.closest('#cancelErpChoice')){closeERPChoice();focusScanner()}});
  $('photoInput').addEventListener('change',e=>detectPhoto(e.target.files[0]));
  $('demoScanBtn').addEventListener('click',()=>performScan('NO.009998|L002|3A1-113|20260617|5899951013108|190.300'));
  $('undoBtn').addEventListener('click',undo);$('resetAll').addEventListener('click',clearAll);$('clearScans').addEventListener('click',clearScans);
  $('exportCsv').addEventListener('click',exportCsv);$('exportExcel').addEventListener('click',exportExcel);
  $('searchInventory').addEventListener('input',render);$('statusFilter').addEventListener('change',e=>{invFilter=e.target.value;render()});
  $('historyFilter').addEventListener('change',render);
+ $('crossTrackerFilter').addEventListener('change',renderCrossTracker);
+ $('crossTrackerBody').addEventListener('change',e=>{
+  const el=e.target.closest('input[data-tracker-select]');if(!el||trackerDeletionBusy)return;
+  const key=decodeURIComponent(el.dataset.trackerSelect);
+  if(el.checked)selectedTrackerKeys.add(key);else selectedTrackerKeys.delete(key);
+  updateTrackerSelectionUI();
+ });
+ $('trackerSelectAll').addEventListener('change',e=>{
+  if(trackerDeletionBusy)return;
+  const keys=visibleTrackerRows().map(trackerIdentity);
+  for(const key of keys){if(e.target.checked)selectedTrackerKeys.add(key);else selectedTrackerKeys.delete(key)}
+  updateTrackerSelectionUI();
+ });
+ $('trackerClearSelection').addEventListener('click',()=>{selectedTrackerKeys.clear();updateTrackerSelectionUI()});
+ $('trackerBulkDelete').addEventListener('click',()=>{void deleteSelectedTrackerEntries()});
+ $('crossTrackerDetailsBtn').addEventListener('click',()=>{
+  const panel=$('crossTrackerDetails'),next=panel.hidden;
+  panel.hidden=!next;
+  $('crossTrackerDetailsBtn').setAttribute('aria-expanded',String(next));
+  $('crossTrackerDetailsBtn').textContent=tr(next?'收起追踪明细':'查看追踪明细');
+  if(next){renderCrossTracker();panel.scrollIntoView({behavior:'smooth',block:'start'})}
+ });
  attachSortHeader('inventoryBody',inventorySortFields,inventorySort);
  attachSortHeader('historyBody',historySortFields,historySort);
  $('showDiscrepancy').addEventListener('click',()=>{invFilter='issues';$('statusFilter').value='all';render()});
@@ -916,13 +1223,14 @@ window.StockTakeCore={
   getState:()=>state,
   applyRemote:remote=>{
     const position=state.activeLocation;
-    state={...state,...remote,activeLocation:position};
+    state={...state,...remote,pendingTracker:trackerFromInventory(remote.inventory),trackerHiddenKeys:trackerHiddenFromInventory(remote.inventory),activeLocation:position};
     quickSwitchUI(false);render();renderComparison(null);
   },
   setPosition:position=>{state.activeLocation=position;restorePositionInputs()},
   restoreLocal:async()=>{
     const restored=await readStore();
-    state=restored&&Array.isArray(restored.inventory)&&Array.isArray(restored.history)?{...state,...restored}:{version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null};
+    state=restored&&Array.isArray(restored.inventory)&&Array.isArray(restored.history)?{...state,...restored}:{version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[]};
+    state.trackerHiddenKeys=state.trackerHiddenKeys||trackerHiddenFromInventory(state.inventory);
     state.nextId=Math.max(0,...state.history.map(h=>Number(h.id)||0))+1;
     restorePositionInputs();render();renderComparison(null);
   },

@@ -2,7 +2,7 @@
 (()=>{
  'use strict';
  const KEY='tmc_stock_take_page_v136';
- const pages=['sync','import','scan','history','settings'];
+ const pages=['sync','import','scan','history','management','settings'];
  const tabs=[...document.querySelectorAll('[data-page-target]')];
  const views=Object.fromEntries(pages.map(p=>[p,document.getElementById('page-'+p)]));
  function activate(page,opts={}){
@@ -19,6 +19,7 @@
    tab.tabIndex=isCurrent?0:-1;
   }
   try{sessionStorage.setItem(KEY,page)}catch(_){}
+  document.dispatchEvent(new CustomEvent('tmc:pagechange',{detail:{page}}));
   if(!opts.initial)window.scrollTo({top:0,behavior:'instant'});
  }
  function keyNav(e){if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
