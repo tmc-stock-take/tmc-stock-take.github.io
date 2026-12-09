@@ -571,10 +571,11 @@ function renderCrossTracker(){
   const chosen=selectedTrackerKeys.has(trackerIdentity(r));
   return '<tr'+(chosen?' class="tracker-selected"':'')+'><td><input class="tracker-row-check" type="checkbox" data-tracker-select="'+key+'" aria-label="'+safe(tr('选择追踪记录')+' '+r.part+' / '+r.location)+'"'+(chosen?' checked':'')+'></td><td>'+ 
    (r.foundLabel?(r.multipleLocations?tr('已找到·多储位待确认'):tr('已找到')):tr('未盘点'))+
-   '</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.lot||tr('无批号'))+
-   '</td><td>'+safe(r.warehouse+' / '+r.location)+'</td><td>'+safe(r.foundLabel?(r.foundWarehouse+' / '+r.foundLocation):'—')+
+   '</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.warehouse+' / '+r.location)+'</td><td>'+safe(r.lot||tr('无批号'))+
+   '</td><td class="num">'+displayNumber(Number(r.quantity)||0)+'</td><td class="num">'+(r.foundLabel?(Number.isFinite(Number(r.foundWeight))&&r.foundWeight!==''&&r.foundWeight!=null?displayNumber(Number(r.foundWeight)):'—'):displayNumber(0))+
+   '</td><td>'+safe(r.foundLabel?(r.foundWarehouse+' / '+r.foundLocation):'—')+
    '</td><td>'+safe(r.foundLabel||'—')+'</td><td>'+safe(r.foundAt||'—')+'</td></tr>';
- }).join('')||'<tr><td class="blank" colspan="9">'+tr('没有符合筛选的追踪项目')+'</td></tr>';
+ }).join('')||'<tr><td class="blank" colspan="11">'+tr('没有符合筛选的追踪项目')+'</td></tr>';
  $('crossTrackerDetailSummary').textContent=tr('显示追踪记录：')+visible.length+' / '+ledger.length;
  updateTrackerSelectionUI();
 }
@@ -729,14 +730,22 @@ function trackerMatchMap(ledger=trackerRows(),history=state.history){
   }
   if(target&&!found.has(trackerIdentity(target)))found.set(trackerIdentity(target),{
    foundAt:h.at||'',foundWarehouse:h.actualWarehouse||'',foundLocation:h.actualLocation||'',
-   foundLabel:h.label||'',multipleLocations:(h.actualLocations?.length||0)>1||(h.actualWarehouses?.length||0)>1
+   foundLabel:h.label||'',foundWeight:Number(h.weight),multipleLocations:(h.actualLocations?.length||0)>1||(h.actualWarehouses?.length||0)>1
   });
  }
  return found;
 }
 function resolvedTracker(){
  const live=trackerMatchMap();
- return trackerRows().map(r=>({...r,...(r.foundLabel?{}:(live.get(trackerIdentity(r))||{}))}));
+ return trackerRows().map(r=>{
+  const merged={...r,...(r.foundLabel?{}:(live.get(trackerIdentity(r))||{}))};
+  if(merged.foundLabel && (merged.foundWeight==null||merged.foundWeight==='')){
+   const matched=state.history.find(h=>isCounted(h)&&h.label===merged.foundLabel&&cleanCode(h.part)===cleanCode(merged.part)
+    &&Math.abs(round3(Number(h.weight)-Number(merged.quantity)))<=TOLERANCE);
+   if(matched)merged.foundWeight=Number(matched.weight);
+  }
+  return merged;
+ });
 }
 function pendingInventoryForHandoff(){
  const sums=scannedSum(),foundPreviouslyPending=trackerMatchMap();
