@@ -219,7 +219,7 @@ async function confirmImport(){if(!parsed)return;
  }
  if(carry)state.archivedSessions=[...(state.archivedSessions||[]),{at:now(),reportName:state.reportName,inventory:state.inventory,history:state.history}];
  closeERPChoice();state.inventory=prepared;state.history=[];state.pendingTracker=carry?ledger:[];state.reportName=dataFile;state.importedAt=now();state.nextId=1;state.activeLocation=null;parsed=null;restorePositionInputs();renderComparison(null);
- $('mappingPanel').classList.remove('show');$('reportFile').value='';await saveStore();render();notice('成功导入 ERP 报表',`共读取 ${result.importedLines} 行，合并后 ${prepared.length} 项库存（包括保留的未盘点项目）。可以开始扫描标签。`,'good');
+ $('mappingPanel').classList.remove('show');$('reportFile').value='';await saveStore();render();notice('成功导入 ERP 报表',`共读取 ${result.importedLines} 行，本阶段 ${result.inventory.length} 项库存；之前未盘点项目独立保留在跨储位追踪中。可以开始扫描标签。`,'good');
 }
 function parseScan(raw){let text=String(raw||'').trim();if(!text)throw Error('扫描内容为空');
  let items=text.split('|').map(x=>x.trim()).filter((x,i,a)=>!(i===a.length-1&&!x));
@@ -588,9 +588,9 @@ function currentStageInventory(){
    (r.__currentStage!==false && !(tracked.size&&tracked.has(keyOf(r)))));
 }
 function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=sums.get(keyOf(r))||{sum:0,count:0};return {...r,scanned:s.sum,count:s.count,difference:round3(s.sum-r.quantity),status:classify(r,s.sum)}});
- // ERP Reconciliation continues showing both present and carried inventory,
- // so workers can still locate and count old pending items. Only the five
- // stage cards exclude items that were carried from prior locations.
+ // Only current imported ERP rows belong to this stage's reconciliation.
+ // Carried pending rows remain in state.inventory solely for strict QR
+ // matching and are displayed in the independent PendingTracking ledger.
  const stageKeys=new Set(currentStageInventory().map(keyOf));
  const stageItems=items.filter(r=>stageKeys.has(keyOf(r)));
  const stageTotal=stageItems.length, total=items.length;
@@ -627,7 +627,7 @@ function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=
   const h=state.history[i];
   if(isCounted(h))completionOrder.set(countedKey(h),i);
  }
- let q=cleanCode($('searchInventory').value||'');let filtered=items.filter(r=>(invFilter==='all'||(invFilter==='issues'?r.status!=='done':r.status===invFilter))&&(!q||[r.part,r.name,r.spec,r.warehouse,r.location,r.lot].some(v=>cleanCode(v).includes(q))));
+ let q=cleanCode($('searchInventory').value||'');let filtered=stageItems.filter(r=>(invFilter==='all'||(invFilter==='issues'?r.status!=='done':r.status===invFilter))&&(!q||[r.part,r.name,r.spec,r.warehouse,r.location,r.lot].some(v=>cleanCode(v).includes(q))));
  filtered.sort((a,b)=>{
   const completed=Number(b.status==='done')-Number(a.status==='done');
   if(completed)return completed;
@@ -635,8 +635,8 @@ function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=
   return 0; // Preserve original ERP order for rows not completed.
  });
  if(inventorySort.column)filtered=sortByColumn(filtered,inventorySort,(r,k)=>k==='status'?statusInfo(r.status)[0]:r[k]);
- $('tableSummary').textContent=filtered.length+' / '+total+' 项记录';
- $('inventoryBody').innerHTML=filtered.length?filtered.slice(0,1500).map(r=>'<tr class="erp-selectable-row'+(selectedInventoryRowKey===keyOf(r)?' erp-row-selected':'')+'" tabindex="0" aria-selected="'+(selectedInventoryRowKey===keyOf(r))+'" data-erp-row-key="'+encodeURIComponent(keyOf(r))+'"><td>'+pill(r.status)+'</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.spec)+'</td><td>'+safe(r.warehouse)+'</td><td>'+safe(r.location)+'</td><td>'+safe(r.lot)+'</td><td class="num">'+displayNumber(r.quantity)+'</td><td class="num">'+displayNumber(r.scanned)+'</td><td class="num '+(r.difference<0?'amber-text':r.difference>0?'red-text':'green-text')+'">'+displayNumber(r.difference)+'</td><td>'+r.count+'</td></tr>').join(''):'<tr><td colspan="11" class="blank">'+tr(total?'目前筛选没有项目':'请先导入 ERP 报表')+'</td></tr>';
+ $('tableSummary').textContent=filtered.length+' / '+stageTotal+' 项记录';
+ $('inventoryBody').innerHTML=filtered.length?filtered.slice(0,1500).map(r=>'<tr class="erp-selectable-row'+(selectedInventoryRowKey===keyOf(r)?' erp-row-selected':'')+'" tabindex="0" aria-selected="'+(selectedInventoryRowKey===keyOf(r))+'" data-erp-row-key="'+encodeURIComponent(keyOf(r))+'"><td>'+pill(r.status)+'</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.spec)+'</td><td>'+safe(r.warehouse)+'</td><td>'+safe(r.location)+'</td><td>'+safe(r.lot)+'</td><td class="num">'+displayNumber(r.quantity)+'</td><td class="num">'+displayNumber(r.scanned)+'</td><td class="num '+(r.difference<0?'amber-text':r.difference>0?'red-text':'green-text')+'">'+displayNumber(r.difference)+'</td><td>'+r.count+'</td></tr>').join(''):'<tr><td colspan="11" class="blank">'+tr(stageTotal?'目前筛选没有项目':total?'当前没有新导入的 ERP 库存；之前保留的未盘点项目请查看下方跨储位追踪明细。':'请先导入 ERP 报表')+'</td></tr>';
  if(filtered.length>1500)$('tableSummary').textContent+='（画面只显示前 1500 项，导出包含全部）';
  let histFilter=$('historyFilter').value;
  const isQuantityMismatch=h=>!!h.quantityMismatch||(h.status==='mismatch'&&/数量|quantity|weight|净重/i.test(h.message||''));
@@ -774,7 +774,9 @@ function carryInventoryIntoNewReport(incoming){
  }
  return merged;
 }
-function exportRows(){const sums=scannedSum();return state.inventory.map(r=>{let s=sums.get(keyOf(r))||{sum:0,count:0},diff=round3(s.sum-r.quantity);return {...r,scanned:s.sum,difference:diff,count:s.count,status:classify(r,s.sum)}})}
+// Exports and on-screen Reconciliation refer to the same CURRENT stage.
+// Past pending rows are carried only for scan matching and PendingTracking.
+function exportRows(){const sums=scannedSum();return currentStageInventory().map(r=>{let s=sums.get(keyOf(r))||{sum:0,count:0},diff=round3(s.sum-r.quantity);return {...r,scanned:s.sum,difference:diff,count:s.count,status:classify(r,s.sum)}})}
 // Reconciliation Label No.: link only approved, counted QR scans to the
 // exact ERP inventory row, including warehouse, location and ERP lot.
 // Never infer from Part No. alone; pending or rejected scans have no label.
@@ -932,9 +934,13 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'','']})];
 
  const trackingBase=resolvedTracker(),trackSeen=new Set(trackingBase.map(trackerIdentity)),hiddenTracker=new Set(trackerHiddenKeys());
- // Include not-yet-counted items even on the first export before handoff.
- for(const r of rows.filter(r=>r.status!=='done')){
-  if(!trackSeen.has(trackerIdentity(r))&&!hiddenTracker.has(trackerIdentity(r))){trackingBase.push(trackerEntry(r,state.activeLocation));trackSeen.add(trackerIdentity(r));}
+ // Before the first handoff, provide a useful pending snapshot. Once a
+ // tracking ledger exists, keep it exclusive to PREVIOUSLY retained items:
+ // new-stage pending rows belong to Reconciliation, not PendingTracking.
+ if(!trackingBase.length&&!state.inventory.some(r=>r.__currentStage===false)){
+  for(const r of rows.filter(r=>r.status!=='done')){
+   if(!trackSeen.has(trackerIdentity(r))&&!hiddenTracker.has(trackerIdentity(r))){trackingBase.push(trackerEntry(r,state.activeLocation));trackSeen.add(trackerIdentity(r));}
+  }
  }
  const pendingSheet=[
   [L('追踪状态','Tracking Status'),L('料件编号','Part No.'),L('品名','Description'),L('规格','Specification'),L('原ERP仓库','Original ERP Warehouse'),L('原ERP储位','Original ERP Location'),L('批号','Lot No.'),L('ERP数量（千克）','ERP Qty (KG)'),L('原盘点仓库','Previous Stock Take Warehouse'),L('原盘点储位','Previous Stock Take Location'),L('发现的仓库','Found Warehouse'),L('发现的储位','Found Location'),L('标签编号','Label No.'),L('找到时间','Found At'),L('备注','Remark')],
