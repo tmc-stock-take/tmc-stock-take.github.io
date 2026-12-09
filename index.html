@@ -34,7 +34,7 @@
     video{display:none;width:100%;height:230px;object-fit:cover;background:#0c2339}.scanlines{position:absolute;left:20%;right:20%;top:20%;bottom:20%;border:2px solid #3ad4b4;border-radius:8px;pointer-events:none;display:none}.scanlines::before,.scanlines::after{content:"";height:2px;background:#3ad4b4;position:absolute;left:0;right:0;top:50%;box-shadow:0 0 15px #3ad4b4}
     .scan-hint{display:flex;flex-direction:column;align-items:center;gap:5px;padding:24px}.scan-hint span{font-size:36px}.scanner.active video,.scanner.active .scanlines{display:block}.scanner.active .scan-hint{display:none}
     .input-row{display:flex;gap:8px}.input-row input{flex:1;min-width:0}
-    /* V1.3.54: optional keyboard-wedge scanner focus lock, no on-screen keyboard in scanner mode. */
+    /* V1.3.55: optional keyboard-wedge scanner focus lock, no on-screen keyboard in scanner mode. */
     .scanner-focus-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:9px 14px;margin:10px 0 4px}
     .scanner-focus-label{display:inline-flex;align-items:center;gap:7px;font-weight:650;font-size:13px;color:#184977;cursor:pointer}
     .scanner-focus-label input{width:17px;height:17px;accent-color:#087e80}
@@ -56,7 +56,7 @@
     .statusbox strong{display:block;font-size:14px}.tip{border-left:3px solid #3891cc;background:#f3f9fe;padding:9px 12px;margin-top:12px;color:#47637e;border-radius:0 8px 8px 0;font-size:12px;line-height:1.65}
     .tablesection{margin-top:16px}.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:13px}.filters input{width:240px;max-width:100%}.filters select{width:auto;max-width:100%}
     .scrolltable{width:100%;overflow:auto;border:1px solid #e4eaf0;border-radius:10px}.data-table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px;text-align:left}.data-table th{background:#f4f7fb;color:#526880;font-weight:750;border-bottom:1px solid #e0e7ef;padding:11px 10px;position:sticky;top:0}.data-table td{border-bottom:1px solid #ecf0f5;padding:9px 10px;vertical-align:middle}.data-table tr:last-child td{border-bottom:0}.data-table tr:hover td{background:#f7fbff}.data-table .namecol{max-width:240px;white-space:normal;min-width:165px}.data-table .num{text-align:right;font-variant-numeric:tabular-nums}
-    /* V1.3.54: strong, persistent tapped-row highlight for ERP reconciliation. */
+    /* V1.3.55: strong, persistent tapped-row highlight for ERP reconciliation. */
     #inventoryBody tr.erp-selectable-row{cursor:pointer;touch-action:manipulation}
     #inventoryBody tr.erp-selectable-row:focus-visible{outline:3px solid #1769bb;outline-offset:-3px}
     #inventoryBody tr.erp-row-selected > td,
@@ -65,7 +65,7 @@
     #inventoryBody tr.erp-row-selected > td:first-child{box-shadow:inset 5px 0 0 #1261b2}
     #inventoryBody tr.erp-row-selected > td:last-child{box-shadow:inset -3px 0 0 #1261b2}
     #inventoryBody tr.erp-selectable-row:not(.erp-row-selected):hover > td{background:#e5f1ff}
-    /* V1.3.54: Scan History row selection matches the ERP table's prominent highlight. */
+    /* V1.3.55: Scan History row selection matches the ERP table's prominent highlight. */
     #historyBody tr.history-selectable-row{cursor:pointer;touch-action:manipulation}
     #historyBody tr.history-selectable-row:focus-visible{outline:3px solid #1769bb;outline-offset:-3px}
     #historyBody tr.history-row-selected > td,
@@ -74,7 +74,7 @@
     #historyBody tr.history-row-selected > td:first-child{box-shadow:inset 5px 0 0 #1261b2}
     #historyBody tr.history-row-selected > td:last-child{box-shadow:inset -3px 0 0 #1261b2}
     #historyBody tr.history-selectable-row:not(.history-row-selected):hover > td{background:#e5f1ff}
-    /* V1.3.54: touch-friendly sortable column headers. */
+    /* V1.3.55: touch-friendly sortable column headers. */
     .data-table thead th[data-sort-key]{cursor:pointer;padding-right:23px;position:sticky;user-select:none;touch-action:manipulation}
     .data-table thead th[data-sort-key]::after{content:'⇅';position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:11px;color:#8ba0b4}
     .data-table thead th[data-sort-key][aria-sort="ascending"]::after{content:'▲';color:#126ba6}
@@ -107,7 +107,7 @@
     .position-flags{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0 0}.position-flags span{padding:5px 8px;border-radius:7px;font-size:12px;font-weight:650}.flag-yes{color:#076954;background:#e6f7ed}.flag-no{color:#9e3442;background:#ffeaed}
     .position-notice{padding:11px 12px;margin-top:12px;background:#edf5fd;color:#315c83;border-radius:10px;font-size:13px;line-height:1.55}
     .position-notice.active{background:#e8f9f3;color:#0b7b64}.position-notice.dirty{background:#fff4dd;color:#966019}
-    /* V1.3.54: hide the ERP x Actual Locations comparison panel visually; preserve all matching logic and scan alerts. */
+    /* V1.3.55: hide the ERP x Actual Locations comparison panel visually; preserve all matching logic and scan alerts. */
     #scanComparison{display:none !important}
     .comparison-panel{margin-top:12px;border:1px solid #d8e3ed;border-radius:11px;padding:12px;background:#fafcfe}
     .comparison-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}.comparison-title{font-weight:750;font-size:13px;margin:0}.comparison-panel .data-table{font-size:12px}.comparison-panel .data-table th{position:static}.recon-actions{margin-bottom:13px}.recon-actions .buttons{justify-content:flex-end}.comparison-hide-btn{margin-left:auto}
@@ -173,7 +173,7 @@
 /* V1.3.19: hide only the eight screenshot-marked informational blocks; keep all handlers and scan alerts. */
 .v1314-hide-help{display:none !important}
 
-/* V1.3.54: The scan summary stays below the top navigation while the remainder of the scan page scrolls. */
+/* V1.3.55: The scan summary stays below the top navigation while the remainder of the scan page scrolls. */
 #page-scan .scan-sticky-summary{position:sticky;top:79px;z-index:30;background:#f3f6fa;padding:9px 0 3px;box-shadow:0 6px 12px rgba(18,43,71,.055)}
 #page-scan .scan-sticky-summary .page-heading{margin-bottom:11px}
 #page-scan .scan-sticky-summary .metrics{margin-bottom:6px}
@@ -190,14 +190,14 @@
 }
 @media(min-width:761px) and (max-width:1050px){#page-scan .scan-sticky-summary .metrics{grid-template-columns:repeat(5,minmax(0,1fr))}#page-scan .scan-sticky-summary .metrics .card{padding:11px}#page-scan .scan-sticky-summary .metric-label{white-space:normal}#page-scan .scan-sticky-summary .metric-value{font-size:24px}}
 
-/* V1.3.54: Safe warehouse/location handoff between physical stock-taking areas. */
+/* V1.3.55: Safe warehouse/location handoff between physical stock-taking areas. */
 #page-management .location-handoff-card{max-width:920px;margin:0 auto 16px;border-color:#b7d9c9;background:#f7fdfb}
 .location-handoff-card .section-head{margin-bottom:9px}
 .location-handoff-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .location-handoff-row .btn{white-space:normal}
 @media(max-width:620px){.location-handoff-row .btn{width:100%}}
 
-/* V1.3.54: distinct, live counts of the previous-location pending ledger. */
+/* V1.3.55: distinct, live counts of the previous-location pending ledger. */
 #page-scan .cross-tracker-summary{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 10px;margin:0 0 7px;background:#e6f1fc;border:1px solid #b8d4ed;border-radius:10px}
 #page-scan .cross-tracker-summary[hidden],#crossTrackerDetails[hidden]{display:none!important}
 .cross-tracker-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;flex:1}
@@ -206,7 +206,7 @@
 .cross-tracker-stats strong{font-size:20px;font-variant-numeric:tabular-nums}
 #crossTrackerDetails{max-width:none;width:100%;margin:16px 0;border-color:#b8d4ed;scroll-margin-top:145px}
 #crossTrackerDetails .section-head select{width:auto}
-/* V1.3.54: Cross-location tracking column order: Description, Original ERP Location, Lot, ERP Qty, Scanned Qty. */
+/* V1.3.55: Cross-location tracking row highlight selection and column order. */
 #crossTrackerDetails .scrolltable{overflow-x:auto;max-width:100%}
 #crossTrackerDetails .data-table{min-width:1440px;width:100%;table-layout:auto}
 #crossTrackerDetails .data-table th,#crossTrackerDetails .data-table td{box-sizing:border-box;vertical-align:middle;white-space:nowrap}
@@ -228,7 +228,7 @@
  #page-scan .cross-tracker-summary .btn{font-size:10px;min-height:30px;padding:4px 7px;white-space:normal;max-width:95px}
 }
 
-/* V1.3.54: dedicated report/export and stock-take management screen. */
+/* V1.3.55: dedicated report/export and stock-take management screen. */
 #page-management .management-export-card{margin-bottom:16px;padding:18px}
 #page-management .headrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 #page-management .headrow>.buttons{display:flex;flex-wrap:wrap;gap:8px}
@@ -237,19 +237,24 @@
 @media(max-width:1080px){.page-nav{gap:3px}.page-tab{gap:5px;padding:9px 4px;font-size:11px}.tab-label{white-space:normal;text-align:center}}
 @media(max-width:760px){.page-tab{padding:7px 1px 6px;min-width:0;font-size:9px;gap:3px}.tab-icon{font-size:19px}#page-management .management-export-card{padding:14px}#page-management .headrow{display:block}#page-management .headrow>.buttons{margin-top:12px}}
 
-/* V1.3.54: accessible multi-selection and batch deletion for cross-location tracking. */
+/* V1.3.55: accessible multi-selection and batch deletion for cross-location tracking. */
 #crossTrackerDetails .tracker-bulk-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0}
 #crossTrackerDetails .tracker-bulk-controls label{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
 #crossTrackerDetails .tracker-bulk-controls input,#crossTrackerDetails .tracker-row-check{width:18px;height:18px;accent-color:#176fbb;cursor:pointer}
 #crossTrackerDetails .tracker-bulk-controls .btn:disabled{opacity:.55;cursor:not-allowed}
+#crossTrackerDetails tr.tracker-selectable-row{cursor:pointer}
+#crossTrackerDetails tr.tracker-active>td{background:#e3f1ff!important;border-top:2px solid #176fbb;border-bottom:2px solid #176fbb}
+#crossTrackerDetails tr.tracker-active>td:first-child{border-left:2px solid #176fbb;box-shadow:inset 6px 0 #176fbb}
+#crossTrackerDetails tr.tracker-active>td:last-child{border-right:2px solid #176fbb}
 #crossTrackerDetails tr.tracker-selected>td{background:#d8ebff!important}
 #crossTrackerDetails tr.tracker-selected>td:first-child{box-shadow:inset 4px 0 #176fbb}
+#crossTrackerDetails tr.tracker-selected.tracker-active>td{background:#cfe7ff!important}
 #crossTrackerDetails .tracker-selection-count{font-weight:650;color:#1d507c}
 @media(max-width:760px){#crossTrackerDetails .tracker-bulk-controls{gap:8px}#crossTrackerDetails .tracker-bulk-controls .btn{min-height:35px}}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="brand"><img alt="TMC Stock Take" src="icon-192.png"/><div><strong>TMC STOCK TAKE</strong><small>ERP × Physical Location · V1.3.54</small></div></div><div class="toplinks"><label class="lang-wrap" for="languageSelect"><span>🌐</span><select aria-label="Language / 语言" id="languageSelect"><option value="zh">中文</option><option value="en">English</option></select></label><span class="version">LOCAL / CLOUD SYNC</span><button class="btn small-btn" hidden="" id="installBtn">⬇ 安装 App</button></div></header>
+<header class="topbar"><div class="brand"><img alt="TMC Stock Take" src="icon-192.png"/><div><strong>TMC STOCK TAKE</strong><small>ERP × Physical Location · V1.3.55</small></div></div><div class="toplinks"><label class="lang-wrap" for="languageSelect"><span>🌐</span><select aria-label="Language / 语言" id="languageSelect"><option value="zh">中文</option><option value="en">English</option></select></label><span class="version">LOCAL / CLOUD SYNC</span><button class="btn small-btn" hidden="" id="installBtn">⬇ 安装 App</button></div></header>
 <main class="wrap">
 
 
@@ -365,7 +370,7 @@
 </label>
 <button class="btn small-btn" id="soundTestBtn" type="button">♫ 试听 / Test</button>
 </div>
-</div><p class="muted settings-tip">声音设置只影响当前设备。手机静音或媒体音量过低时，可能听不到提示音。</p><button class="btn" data-go-page="scan" type="button">← 返回扫码 / Back to Scan</button></section></section><div class="foot">TMC Stock Take V1.3.54 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份<br/>本机模式数据不会自动同步到云端；云端模式必须联网，扫描保存失败时请重新扫描。旧版位置异常记录不会自动转为已盘点，需重新扫描或核查。</div></main><div class="toast" id="toast" role="alert"></div>
+</div><p class="muted settings-tip">声音设置只影响当前设备。手机静音或媒体音量过低时，可能听不到提示音。</p><button class="btn" data-go-page="scan" type="button">← 返回扫码 / Back to Scan</button></section></section><div class="foot">TMC Stock Take V1.3.55 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份<br/>本机模式数据不会自动同步到云端；云端模式必须联网，扫描保存失败时请重新扫描。旧版位置异常记录不会自动转为已盘点，需重新扫描或核查。</div></main><div class="toast" id="toast" role="alert"></div>
 <script src="vendor/jszip.min.js"></script><script src="i18n.js?v=1354"></script>
 <script src="cloud-config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

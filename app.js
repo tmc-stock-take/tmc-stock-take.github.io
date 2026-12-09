@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.47: pending inventory cross-location tracker; preserves exact ERP/QR matching. */
+/* TMC Stock Take V1.3.55: cross-location tracker row highlight selection. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -25,6 +25,7 @@ let invFilter='all';
 let inventorySort={column:null,direction:1}, historySort={column:null,direction:1};
 let selectedInventoryRowKey=null; // view-only: selected ERP row persists across render and sorting
 let selectedHistoryRowKey=null; // view-only: selected scan persists across sorting and filtering
+let selectedTrackerRowKey=null; // view-only: selected cross-location tracker row persists across filtering and rerendering
 let pendingERPScan=null; // UI-only pending scan; not counted or sent to cloud until a row is selected
 let loadPromise;
 function normalizeHeader(s){return String(s??'').toLowerCase().normalize('NFKC').replace(/[\s\p{P}\p{S}_]/gu,'')}
@@ -548,9 +549,13 @@ function updateTrackerSelectionUI(){
  clear.disabled=trackerDeletionBusy||selectedTrackerKeys.size===0;
  count.textContent=tr('已选择 ')+selectedTrackerKeys.size+tr(' 笔');
  $('crossTrackerBody').querySelectorAll('input[data-tracker-select]').forEach(c=>{
-  const checked=selectedTrackerKeys.has(decodeURIComponent(c.dataset.trackerSelect));
+  const rowKey=decodeURIComponent(c.dataset.trackerSelect);
+  const checked=selectedTrackerKeys.has(rowKey);
   c.checked=checked;c.disabled=trackerDeletionBusy;
-  c.closest('tr')?.classList.toggle('tracker-selected',checked);
+  const row=c.closest('tr');
+  row?.classList.toggle('tracker-selected',checked);
+  row?.classList.toggle('tracker-active',selectedTrackerRowKey===rowKey);
+  if(row)row.setAttribute('aria-selected',String(selectedTrackerRowKey===rowKey));
  });
 }
 function renderCrossTracker(){
@@ -567,9 +572,10 @@ function renderCrossTracker(){
  $('crossTrackerMissing').textContent=ledger.length-found;
  const visible=visibleTrackerRows();
  $('crossTrackerBody').innerHTML=visible.map(r=>{
-  const key=encodeURIComponent(trackerIdentity(r));
-  const chosen=selectedTrackerKeys.has(trackerIdentity(r));
-  return '<tr'+(chosen?' class="tracker-selected"':'')+'><td><input class="tracker-row-check" type="checkbox" data-tracker-select="'+key+'" aria-label="'+safe(tr('选择追踪记录')+' '+r.part+' / '+r.location)+'"'+(chosen?' checked':'')+'></td><td>'+ 
+  const rowKey=trackerIdentity(r),key=encodeURIComponent(rowKey);
+  const chosen=selectedTrackerKeys.has(rowKey);
+  const active=selectedTrackerRowKey===rowKey;
+  return '<tr class="tracker-selectable-row'+(chosen?' tracker-selected':'')+(active?' tracker-active':'')+'" tabindex="0" aria-selected="'+String(active)+'" data-tracker-row-id="'+key+'"><td><input class="tracker-row-check" type="checkbox" data-tracker-select="'+key+'" aria-label="'+safe(tr('选择追踪记录')+' '+r.part+' / '+r.location)+'"'+(chosen?' checked':'')+'></td><td>'+ 
    (r.foundLabel?(r.multipleLocations?tr('已找到·多储位待确认'):tr('已找到')):tr('未盘点'))+
    '</td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name)+'</td><td>'+safe(r.warehouse+' / '+r.location)+'</td><td>'+safe(r.lot||tr('无批号'))+
    '</td><td class="num">'+displayNumber(Number(r.quantity)||0)+'</td><td class="num">'+(r.foundLabel?(Number.isFinite(Number(r.foundWeight))&&r.foundWeight!==''&&r.foundWeight!=null?displayNumber(Number(r.foundWeight)):'—'):displayNumber(0))+
@@ -1168,8 +1174,29 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  $('crossTrackerBody').addEventListener('change',e=>{
   const el=e.target.closest('input[data-tracker-select]');if(!el||trackerDeletionBusy)return;
   const key=decodeURIComponent(el.dataset.trackerSelect);
+  selectedTrackerRowKey=key;
   if(el.checked)selectedTrackerKeys.add(key);else selectedTrackerKeys.delete(key);
   updateTrackerSelectionUI();
+ });
+ function chooseTrackerRow(target){
+  const row=target.closest('tr[data-tracker-row-id]');
+  if(!row||!$('crossTrackerBody').contains(row))return;
+  selectedTrackerRowKey=decodeURIComponent(row.dataset.trackerRowId);
+  for(const item of $('crossTrackerBody').querySelectorAll('tr[data-tracker-row-id]')){
+   const active=item===row;
+   item.classList.toggle('tracker-active',active);
+   item.setAttribute('aria-selected',String(active));
+  }
+ }
+ $('crossTrackerBody').addEventListener('click',e=>{
+  const row=e.target.closest('tr[data-tracker-row-id]');
+  if(row)chooseTrackerRow(row);
+ });
+ $('crossTrackerBody').addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){
+   const row=e.target.closest('tr[data-tracker-row-id]');
+   if(row){e.preventDefault();chooseTrackerRow(row)}
+  }
  });
  $('trackerSelectAll').addEventListener('change',e=>{
   if(trackerDeletionBusy)return;
