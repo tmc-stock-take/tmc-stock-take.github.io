@@ -312,6 +312,19 @@ async function confirmPhysicalPosition(){
  notice('✓ 实际位置已确认',positionDescription(state.activeLocation)+'（'+locs.length+' 个 ERP 比对储位）。手动 Racking / Row 不参与数量或位置核对。','good');
  $('scanInput').focus();
 }
+// V1.3.58: Explicit scan scope: this ERP import plus the previous PendingTracking
+// ledger only. Old carried inventory that is not in either list must not count.
+// Preserve such historical scan records for review; do not mutate/delete them.
+function eligibleScanInventory(){
+ const currentKeys=new Set(currentStageInventory().map(keyOf));
+ const trackedKeys=new Set(trackerRows().map(trackerIdentity));
+ return state.inventory.filter(r=>currentKeys.has(keyOf(r))||trackedKeys.has(keyOf(r)));
+}
+function outOfScopePriorScan(h){
+ if(!COUNTABLE_STATUSES.has(h.status))return false;
+ const original=state.inventory.find(r=>keyOf(r)===countedKey(h));
+ return !!original&&!eligibleScanInventory().some(r=>keyOf(r)===keyOf(original));
+}
 // Printed QR warehouse and rack are historical references only.
 // Identify material by Part No. + Lot No.; never select an ERP row by the QR location.
 function erpCandidate(scan,actual,chosenKey=null){
@@ -320,9 +333,10 @@ function erpCandidate(scan,actual,chosenKey=null){
  // Prefer an exact ERP lot match. Only when none exists may an ERP blank-lot
  // row serve as an explicit no-batch fallback for this same part number.
  // Never fall back to blank lot merely because a known-lot quantity differs.
- const matchedLot=state.inventory.filter(r=>r.part===scan.part&&r.lot===scan.lot);
- const batch=matchedLot.length?matchedLot:state.inventory.filter(r=>r.part===scan.part&&!r.lot);
- if(!batch.length)return {row:null,status:'unmatched',reason:state.inventory.some(r=>r.part===scan.part)?
+ const allowed=eligibleScanInventory();
+ const matchedLot=allowed.filter(r=>r.part===scan.part&&r.lot===scan.lot);
+ const batch=matchedLot.length?matchedLot:allowed.filter(r=>r.part===scan.part&&!r.lot);
+ if(!batch.length)return {row:null,status:'unmatched',reason:allowed.some(r=>r.part===scan.part)?
    'ERP 中有此料号，但无批号 '+scan.lot+'；本次未盘点。':'上传的 ERP 报表找不到料号 '+scan.part+' / 批号 '+scan.lot+'；本次未盘点。'};
  const exact=batch.filter(r=>Math.abs(round3(r.quantity-scan.weight))<=TOLERANCE);
  if(!exact.length){
@@ -369,7 +383,7 @@ let eligibilityCache={history:null,inventory:null,len:-1,last:null,set:new Set()
 function approvedScans(){
  const h=state.history,last=h[h.length-1],c=eligibilityCache;
  if(c.history===h&&c.inventory===state.inventory&&c.len===h.length&&c.last===last)return c.set;
- const inventory=new Map(state.inventory.map(r=>[keyOf(r),r]));
+ const inventory=new Map(eligibleScanInventory().map(r=>[keyOf(r),r]));
  const labels=new Set(),rows=new Set(),approved=new Set();
  for(const record of h){
   if(!COUNTABLE_STATUSES.has(record.status))continue;
@@ -390,6 +404,7 @@ function isCounted(record){
  return [...approved].some(h=>h.label===record.label&&countedKey(h)===countedKey(record)&&round3(h.weight)===round3(record.weight));
 }
 function recordStatus(h){
+ if(outOfScopePriorScan(h))return [tr('旧 ERP 非追踪库存'), 'bad'];
  if(h.quantityMismatch||h.status==='mismatch'&&h.message?.includes('数量'))return ['数量不符','bad'];
  if(COUNTABLE_STATUSES.has(h.status)&&!isCounted(h))return ['旧记录需复核','bad'];
  return statusInfo(h.status);
@@ -603,10 +618,11 @@ function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=
  const stageTotal=stageItems.length, total=items.length;
  let done=stageItems.filter(x=>x.status==='done').length,
      over=stageItems.filter(x=>x.status==='over').length;
+ const eligibleKeys=new Set(eligibleScanInventory().map(keyOf));
  const exceptions=state.history.filter(h=>{
   if(isCounted(h))return h.status!=='accepted'&&stageKeys.has(countedKey(h));
   const exact=state.inventory.find(r=>keyOf(r)===countedKey(h));
-  return !exact||stageKeys.has(keyOf(exact));
+  return !exact||stageKeys.has(keyOf(exact))||!eligibleKeys.has(keyOf(exact));
  }).length;
  const handoffSummary=$('locationHandoffSummary');
  if(handoffSummary){
@@ -718,6 +734,89 @@ async function deleteSelectedTrackerEntries(){
   msg(tr('已移除 ')+entries.length+tr(' 笔追踪记录；ERP 库存与扫描记录保持不变。'));
  }catch(e){console.error(e);msg(tr('批量删除追踪记录失败：')+(e?.message||String(e)))}
  finally{trackerDeletionBusy=false;render()}
+}
+
+
+// V1.3.59: Recover ONLY the two accidentally removed tracker items supplied by
+// the warehouse operator. Require their original tombstones to be present.
+// Nothing changes in current-stage ERP totals or scan history.
+const ACCIDENTAL_TRACKER_RECOVERY=[
+ {part:'5003252537009',name:'WS - Fiber Granule',spec:'Blank PCB Mix',warehouse:'A001',location:'2C2',lot:'VEL1902-1',quantity:160.710,unit:'KG'},
+ {part:'5003492291009',name:'WS - Fiber Powder',spec:'Blank PCB Single Layer',warehouse:'A001',location:'2C2-01',lot:'50034-2204-01',quantity:172.000,unit:'KG'}
+];
+function accidentallyDeletedTrackerCandidates(){
+ const hidden=new Set(trackerHiddenKeys());
+ const live=new Set(trackerRows().map(trackerIdentity));
+ return ACCIDENTAL_TRACKER_RECOVERY.filter(r=>hidden.has(trackerIdentity(r))&&!live.has(trackerIdentity(r)));
+}
+function sourceForDeletedTracker(target){
+ const k=trackerIdentity(target);
+ const archived=(state.archivedSessions||[]).slice().reverse();
+ const sources=[
+  ...(state.inventory||[]),
+  ...(Array.isArray(state.pendingTracker)?state.pendingTracker:[]),
+  ...archived.flatMap(s=>[...(s.inventory||[]),...(s.pendingTracker||[])]),
+  ...(Array.isArray(state.inventory?.[0]?.__pendingTracker)?state.inventory[0].__pendingTracker:[])
+ ];
+ return sources.find(r=>trackerIdentity(r)===k&&Number.isFinite(Number(r.quantity))&&Math.abs(Number(r.quantity)-target.quantity)<=TOLERANCE)||null;
+}
+async function restoreAccidentallyDeletedTrackerEntries(){
+ if(trackerDeletionBusy)return;
+ if(window.TMCCloud?.isActive()){
+  msg(tr('请先切换到本机模式再恢复误删追踪记录。'));return;
+ }
+ const targets=accidentallyDeletedTrackerCandidates();
+ if(!targets.length){
+  msg(tr('没有找到这两笔已删除记录的标记；数据未更改。请检查原始 JSON 备份。'));
+  return;
+ }
+ // Do not revive a row if an ERP item with the same identity now carries
+ // a different quantity; that would make one-label matching misleading.
+ const mismatches=targets.filter(t=>(state.inventory||[]).some(r=>trackerIdentity(r)===trackerIdentity(t)&&Math.abs(Number(r.quantity)-t.quantity)>TOLERANCE));
+ if(mismatches.length){
+  msg(tr('同料号和批号的 ERP 数量已改变，请先核对原始备份；未恢复记录。'));
+  return;
+ }
+ const summary=targets.map(r=>r.part+' / '+r.warehouse+' / '+r.location+' / '+r.lot+' / '+displayNumber(r.quantity)+' KG').join('\n');
+ if(!window.confirm(tr('确认恢复以下误删的跨储位追踪记录？')+'\n\n'+summary+'\n\n'+tr('只恢复追踪资料，不改变当前 ERP 统计及扫描历史。')))return;
+ const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,inventory:state.inventory};
+ const restored=targets.map(target=>{
+  const source=sourceForDeletedTracker(target);
+  const row=source||target; // Screenshot-grounded fallback only for a matching deletion tombstone.
+  if(source&&Math.abs(Number(source.quantity)-target.quantity)>TOLERANCE)throw Error('ERP quantity does not match the deleted record');
+  const entry={...trackerEntry(row,null),...('recordedAt' in row?row:{}),foundAt:'',foundWarehouse:'',foundLocation:'',foundLabel:'',multipleLocations:false};
+  return {row:{...row,__currentStage:false},entry};
+ });
+ const keys=new Set(targets.map(trackerIdentity));
+ const nextHidden=trackerHiddenKeys().filter(k=>!keys.has(k));
+ const nextTracker=[...trackerRows(),...restored.map(x=>x.entry)];
+ const existing=new Set((state.inventory||[]).map(keyOf));
+ const nextInventory=(state.inventory||[]).slice();
+ for(const x of restored){
+  const k=keyOf(x.row);
+  if(!existing.has(k)){nextInventory.push(x.row);existing.add(k)}
+ }
+ if(!nextInventory.length){msg(tr('找不到可恢复的 ERP 库存资料；未更改盘点数据。'));return}
+ trackerDeletionBusy=true;
+ try{
+  state.pendingTracker=nextTracker;
+  state.trackerHiddenKeys=nextHidden;
+  state.inventory=persistTrackerMetadata(nextInventory,nextTracker,nextHidden);
+  await saveStore();
+  // Verify persistence before presenting success (IndexedDB / localStorage).
+  const saved=await readStore();
+  const savedKeys=new Set(saved?.pendingTracker?.map(trackerIdentity)||[]);
+  if(!targets.every(r=>savedKeys.has(trackerIdentity(r))))throw Error('Restored entries were not saved to local storage');
+  msg(tr('已恢复 ')+targets.length+tr(' 笔误删追踪记录，原 ERP 和扫码资料未改变。'));
+ }catch(e){
+  Object.assign(state,previous);
+  console.error(e);
+  msg(tr('恢复失败：')+(e?.message||String(e)));
+ }finally{
+  trackerDeletionBusy=false;
+  selectedTrackerKeys.clear();
+  render();
+ }
 }
 
 function trackerMatchMap(ledger=trackerRows(),history=state.history){
@@ -844,6 +943,7 @@ function reportState(key){
  return reportLabel(...(states[key]||['异常','Exception']));
 }
 function reportScanState(h){
+ if(outOfScopePriorScan(h))return reportLabel('旧 ERP 非追踪库存','Previous ERP - Not Tracked');
  if(h.quantityMismatch||(h.status==='mismatch'&&/数量|quantity|weight|净重/i.test(h.message||'')))return reportLabel('数量不符','Quantity Mismatch');
  if(COUNTABLE_STATUSES.has(h.status)&&!isCounted(h))return reportLabel('旧记录需复核','Legacy Record - Review Required');
  return reportState(h.status);
@@ -1206,6 +1306,7 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  });
  $('trackerClearSelection').addEventListener('click',()=>{selectedTrackerKeys.clear();updateTrackerSelectionUI()});
  $('trackerBulkDelete').addEventListener('click',()=>{void deleteSelectedTrackerEntries()});
+ $('trackerRestoreAccidental').addEventListener('click',()=>{void restoreAccidentallyDeletedTrackerEntries()});
  $('crossTrackerDetailsBtn').addEventListener('click',()=>{
   const panel=$('crossTrackerDetails'),next=panel.hidden;
   panel.hidden=!next;
