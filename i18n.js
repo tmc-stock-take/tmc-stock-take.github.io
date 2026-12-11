@@ -1,4 +1,4 @@
-/* Stock Take V1.3.59: complete English UI and messages. Imported ERP values remain unchanged. */
+/* Stock Take V1.3.60: complete English UI and messages. Imported ERP values remain unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
@@ -22,7 +22,35 @@ const raw = [
 ['当前没有新导入的 ERP 库存；之前保留的未盘点项目请查看下方跨储位追踪明细。','No new ERP inventory has been imported for this stage. View previously retained items in Cross-Location Pending Tracking below.'],
 ['之前未盘点项目独立保留在跨储位追踪中。可以开始扫描标签。','Previously pending items remain separate in Cross-Location Pending Tracking. You may start scanning.'],
 ['本阶段 ','Current stage '],
-// V1.3.59: batch selection and delete in the pending tracker.
+// V1.3.60: batch selection and delete in the pending tracker.
+['确认将选中的 ','Move the selected '],
+[' 笔追踪记录移到回收站？不会删除 ERP 库存或扫描记录。',' tracking entries to Recycle Bin? ERP inventory and scan history remain unchanged.'],
+['已移到回收站 ','Moved to Recycle Bin: '],
+[' 笔，可随时恢复。',' items. You can restore them later.'],
+['移到回收站失败：','Failed to move tracking entries to Recycle Bin: '],
+['回收站 / Recycle Bin','Recycle Bin'],
+['回收站：','Recycle Bin: '],
+['回收站暂无已删除记录','No deleted tracking records in Recycle Bin'],
+['跨储位追踪回收站 / Recycle Bin','Cross-Location Tracking Recycle Bin'],
+['已移除的追踪记录保存在这里。恢复后会重新参与追踪；只有永久删除才会清除回收站副本。','Removed tracking records are stored here. Restored records rejoin tracking; only permanent deletion removes the recycle-bin copy.'],
+['全选回收站','Select All Deleted'],
+['恢复已选','Restore Selected'],
+['永久删除已选','Permanently Delete Selected'],
+['删除时间','Deleted At'],
+['永久删除必须二次确认。JSON 备份包含未永久清除的回收站资料。','Permanent deletion requires two confirmations. JSON backups include recycle-bin records that have not been permanently deleted.'],
+['选择恢复记录','Select item for recovery'],
+['确认恢复 ','Restore '],
+[' 笔追踪记录？不会改变已有扫码记录。',' tracking entries? Existing scan history will remain unchanged.'],
+['恢复失败：发现 ERP 数量不同的同一库存项目，请核对资料。','Cannot restore: an ERP row with the same identity has a different quantity. Verify the data.'],
+['已从回收站恢复 ','Restored from Recycle Bin: '],
+[' 笔追踪记录。',' tracking entries.'],
+['永久删除选中的 ','Permanently delete the selected '],
+[' 笔回收站记录？此操作无法从回收站撤销。',' recycle-bin entries? This cannot be undone in Recycle Bin.'],
+['再次确认：永久删除后只能尝试从旧 JSON 备份恢复。确定继续？','Confirm again: permanently deleted records can only potentially be recovered from an earlier JSON backup. Continue?'],
+['已永久清除 ','Permanently deleted '],
+[' 笔回收站记录。',' recycle-bin entries.'],
+['永久删除失败：','Permanent deletion failed: '],
+['恢复旧版误删的2笔','Restore 2 Legacy Deleted Items'],
 ['全选当前筛选','Select All Filtered'],
 ['取消全选','Clear Selection'],
 ['已选择 ','Selected '],
@@ -45,7 +73,7 @@ const raw = [
 ['手动输入模式','Manual input mode'],
 ['本阶段新导入的 ERP 库存统计（不包含之前保留的未盘点库存）','Current imported ERP report only (previously carried pending items excluded)'],
 ['本阶段完成率 ','Current stage completion '],
-// V1.3.59 dedicated management page
+// V1.3.60 dedicated management page
 ['报表与盘点管理','Reports & Stock Take Management'],
 ['导出报表、备份与恢复资料，并完成当前储位交接','Export reports, back up or restore data, and finish the current location.'],
 ['报表导出与资料管理','Report Export & Data Management'],
@@ -81,7 +109,7 @@ const raw = [
 ['将导出四份工作表的 Excel，并建立只保留未盘点库存的新盘点阶段。原阶段的已完成记录保存在本次 Excel 中，云端旧阶段也保留在历史任务里。请确保备份成功后再继续。','Export four Excel worksheets and start a new phase containing only pending ERP items. Completed scans remain in the exported workbook, and cloud batches are retained as previous tasks. Continue after confirming your backup.'],
 ['新储位报表将与之前保留的未盘点库存合并；当前扫描记录将存入旧阶段（本机为备份历史，云端为旧批次）。请先导出 Excel／JSON 备份。确定继续？','The new location ERP report will be merged with carried pending inventory. Current scans will be archived in the prior phase. Export an Excel/JSON backup before continuing.'],
 ['已下载 Excel 文件，内含四个工作表（含未盘点追踪）。请直接用表格软件打开，不要解压。','Excel (.xlsx) downloaded with four worksheets, including PendingTracking. Open in Microsoft Excel or Excel Online; do not unzip.'],
-// V1.3.59 safe location handoff, current scan progress persists across locations.
+// V1.3.60 safe location handoff, current scan progress persists across locations.
 ['完成当前储位并开始下一储位','Finish Current Location & Start Next'],
 ['导出目前累计盘点结果，保留已完成的标签及未盘点项目，再设置下一储位。','Export cumulative results, retain counted labels and remaining inventory, then set the next location.'],
 ['↓ 导出并切换下一储位','↓ Export & Move to Next Location'],
@@ -104,7 +132,7 @@ const raw = [
 ['六位小数 / 6 decimals','6 decimal places'],
 ['ERP 无匹配','No ERP Match'],
 ['数量不符','Quantity Mismatch'],
-// V1.3.59: English fixes plus UI cleanup controls.
+// V1.3.60: English fixes plus UI cleanup controls.
 ['✓ Racking / Row 切换成功','✓ Racking / Row switched successfully'],
 ['当前 ','Current '],
 ['。之后扫描使用新备注，之前记录不变。','. Future scans will use the new notes; previous records remain unchanged.'],
@@ -125,7 +153,7 @@ const raw = [
 ['已直接下载一个 Excel (.xlsx) 文件，内含 3 个工作表。请用 Microsoft Excel 或 Excel Online 打开，不要解压。','Excel (.xlsx) downloaded with 3 worksheets. Open it in Microsoft Excel or Excel Online; do not unzip.'],
 ['隐藏','Hide'],
 ["例如 A001, B002, L002","e.g. A001, B002, L002"],
-["TMC Stock Take V1.3.59 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.59 · Local mode stores data only on this device; after signing in to the cloud, ERP and scan data are stored in Supabase · Export Excel/JSON backups regularly."],
+["TMC Stock Take V1.3.60 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.60 · Local mode stores data only on this device; after signing in to the cloud, ERP and scan data are stored in Supabase · Export Excel/JSON backups regularly."],
 ["上传的 ERP 报表找不到料号 ","Part No. not found in the imported ERP report: "],
 [" / 批号 "," / Lot No. "],
 ["；本次未盘点。","; this scan was not counted."],

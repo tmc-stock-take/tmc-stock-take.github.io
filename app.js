@@ -19,7 +19,7 @@ const ALIASES = {
  unit:['庫存單位','库存单位','單位','单位','unit','uom','baseunit']
 };
 const TOLERANCE=0.001;
-let db=null, state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[]};
+let db=null, state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[],trackerRecycleBin:[]};
 let parsed=null, dataFile='', cameraStream=null, videoFrame=null, detector=null, lastScanText='', lastScanAt=0, scanLock=false, deferredInstall=null;
 let invFilter='all';
 let inventorySort={column:null,direction:1}, historySort={column:null,direction:1};
@@ -98,7 +98,7 @@ async function initialize(){db=await openDb();let restored=await readStore();if(
    state.history=state.history.map(h=>h.status==='accepted'?{...h,status:'legacy',message:'V1.0 旧记录（没有实际位置），请到对应实际储位重新扫描；旧重量不计入 V1.1 三方已盘点数'}:h);
    state.version=2;state.activeLocation=null;await saveStore();
   }
- }state.trackerHiddenKeys=state.trackerHiddenKeys||trackerHiddenFromInventory(state.inventory);restorePositionInputs();render();if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+ }state.trackerHiddenKeys=state.trackerHiddenKeys||trackerHiddenFromInventory(state.inventory);state.trackerRecycleBin=state.trackerRecycleBin||trackerRecycleFromInventory(state.inventory);restorePositionInputs();render();if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
  await window.TMCCloud?.start();
 }
 function groupInventory(rows){let map=new Map(),count=0;
@@ -206,13 +206,13 @@ async function confirmImport(){if(!parsed)return;
  if(!result.inventory.length){msg('未找到有效资料：请检查品名、料号、仓库、储位和数量。批号可以留空。');return}
  const ledger=resolvedTracker(),carry=ledger.length>0;
  let inventory=result.inventory;
- try{if(carry)inventory=carryInventoryIntoNewReport(inventory);if(carry||trackerHiddenKeys().length)inventory=inventoryWithTracker(inventory,ledger)}catch(e){msg(e.message);return}
+ try{if(carry)inventory=carryInventoryIntoNewReport(inventory);if(carry||trackerHiddenKeys().length||trackerRecycleBin().length)inventory=inventoryWithTracker(inventory,ledger)}catch(e){msg(e.message);return}
  if(carry&&!withConfirm('新储位报表将与之前保留的未盘点库存合并；当前扫描记录将存入旧阶段（本机为备份历史，云端为旧批次）。请先导出 Excel／JSON 备份。确定继续？'))return;
  if(!carry&&state.inventory.length&&!window.TMCCloud?.isActive()&&!withConfirm('导入新 ERP 报表会清除目前盘点记录（'+state.history.length+' 笔）。建议先导出备份。是否继续？'))return;
  // Rows actually uploaded for the NEW area are counted in the five summary cards.
  // Previous pending rows stay available for cross-location matching, but only
  // appear in the separate PendingTracking summary.
- const prepared=carry?inventoryWithTracker(inventory,ledger):inventory.map(r=>({...r,__currentStage:true}));
+ const prepared=(carry||trackerHiddenKeys().length||trackerRecycleBin().length)?inventoryWithTracker(inventory.map(r=>r.__currentStage===false?r:{...r,__currentStage:true}),ledger):inventory.map(r=>({...r,__currentStage:true}));
  if(window.TMCCloud?.isActive()){
   try{const ok=await window.TMCCloud.importInventory({inventory:prepared,reportName:dataFile,importedAt:now()});
    if(ok){parsed=null;$('mappingPanel').classList.remove('show');$('reportFile').value='';renderComparison(null);notice('云端 ERP 报表已导入','已同步到云端，可以从手机登录同一账号进行盘点。','good')}
@@ -578,7 +578,7 @@ function renderCrossTracker(){
  if(!summary||!details)return;
  const valid=new Set(ledger.map(trackerIdentity));
  for(const key of selectedTrackerKeys)if(!valid.has(key))selectedTrackerKeys.delete(key);
- const has=ledger.length>0;
+ const has=ledger.length>0||trackerRecycleBin().length>0;
  summary.hidden=!has;
  if(!has){details.hidden=true;const button=$('crossTrackerDetailsBtn');if(button)button.setAttribute('aria-expanded','false')}
  const found=ledger.filter(r=>!!r.foundLabel).length;
@@ -638,7 +638,7 @@ function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=
  }
  $('countTotal').textContent=stageTotal;$('countDone').textContent=done;$('countPending').textContent=stageItems.filter(x=>x.status==='pending'||x.status==='short').length;
  $('countIssues').textContent=over+exceptions;$('countScans').textContent=state.history.filter(h=>isCounted(h)&&stageKeys.has(countedKey(h))).length;
- renderCrossTracker();
+ renderCrossTracker();renderTrackerRecycleBin();
  $('progressFill').style.width=(stageTotal?done/stageTotal*100:0)+'%';$('progressLabel').textContent=tr('本阶段完成率 ')+(stageTotal?Math.round(done/stageTotal*100):0)+'%（'+done+' / '+stageTotal+' 项）';
  $('warehouseOptions').innerHTML=[...new Set(state.inventory.map(x=>x.warehouse))].sort().map(x=>'<option value="'+safe(x)+'"></option>').join('');
  $('reportInfo').innerHTML=state.reportName?'<span><strong>'+safe(state.reportName)+'</strong><br><span class="muted">'+safe(state.importedAt)+' · '+total+tr(' 个合并库存项目')+'</span></span><span class="pill ok">'+tr('报表已导入')+'</span>':'<span class="muted">'+tr('尚未导入报表')+'</span>';
@@ -701,43 +701,124 @@ function trackerEntry(row,source){return {
  recordedAt:now(),foundAt:'',foundWarehouse:'',foundLocation:'',foundLabel:'',multipleLocations:false
 }}
 function trackerHiddenKeys(){return Array.isArray(state.trackerHiddenKeys)?state.trackerHiddenKeys:[]}
+function trackerRecycleBin(){return Array.isArray(state.trackerRecycleBin)?state.trackerRecycleBin:[]}
+function trackerRecycleFromInventory(inventory){return Array.isArray(inventory?.[0]?.__trackerRecycleBin)?inventory[0].__trackerRecycleBin:[]}
 function trackerRows(){const hidden=new Set(trackerHiddenKeys());return (Array.isArray(state.pendingTracker)?state.pendingTracker:[]).filter(r=>!hidden.has(trackerIdentity(r)))}
 // Persist manual removals separately so handoff and future exports cannot
 // silently recreate a record removed from the pending-tracking register.
-function persistTrackerMetadata(inventory,ledger=trackerRows(),hidden=trackerHiddenKeys()){
- return inventory.map((r,i)=>i===0?{...r,__pendingTracker:ledger,__trackerHiddenKeys:hidden}:({...r}));
+function persistTrackerMetadata(inventory,ledger=trackerRows(),hidden=trackerHiddenKeys(),bin=trackerRecycleBin()){
+ return inventory.map((r,i)=>i===0?{...r,__pendingTracker:ledger,__trackerHiddenKeys:hidden,__trackerRecycleBin:bin}:({...r}));
 }
 function trackerHiddenFromInventory(inventory){const v=inventory?.[0]?.__trackerHiddenKeys;return Array.isArray(v)?v:[]}
+// Soft-delete only the tracking register: a complete copy is retained for recovery.
+async function saveTrackerChange(nextTracker,nextHidden,nextBin,restoreEntries=[]){
+ if(window.TMCCloud?.isActive()){
+  await window.TMCCloud.updateTrackerMetadata(nextTracker,nextHidden,nextBin,restoreEntries);
+  return;
+ }
+ const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,
+  trackerRecycleBin:state.trackerRecycleBin,inventory:state.inventory};
+ try{
+  const inventory=state.inventory.slice(),existing=new Map(inventory.map(r=>[trackerIdentity(r),r]));
+  for(const entry of restoreEntries){
+   const key=trackerIdentity(entry);
+   if(existing.has(key)){
+    const old=existing.get(key);
+    if(Math.abs(Number(old.quantity)-Number(entry.quantity))>TOLERANCE)throw Error('Existing ERP quantity differs from restored tracking row');
+   }else{
+    inventory.push({...entry,__currentStage:false});
+    existing.set(key,entry);
+   }
+  }
+  state.pendingTracker=nextTracker;state.trackerHiddenKeys=nextHidden;state.trackerRecycleBin=nextBin;
+  state.inventory=persistTrackerMetadata(inventory,nextTracker,nextHidden,nextBin);
+  await saveStore();
+  const saved=await readStore();
+  if(!saved||JSON.stringify(saved.trackerHiddenKeys)!==JSON.stringify(nextHidden)||
+    JSON.stringify(saved.trackerRecycleBin)!==JSON.stringify(nextBin))throw Error('Tracking changes could not be verified in local storage');
+ }catch(e){Object.assign(state,previous);throw e}
+}
 async function deleteSelectedTrackerEntries(){
  if(trackerDeletionBusy)return;
  const visible=new Map(trackerRows().map(r=>[trackerIdentity(r),r]));
  const entries=[...selectedTrackerKeys].filter(key=>visible.has(key)).map(key=>visible.get(key));
  if(!entries.length){selectedTrackerKeys.clear();updateTrackerSelectionUI();return}
- const question=tr('确定移除已选择的 ')+entries.length+tr(' 笔跨储位追踪记录？只删除追踪资料，不影响 ERP 库存及扫描记录。');
- if(!window.confirm(question))return;
+ if(!window.confirm(tr('确认将选中的 ')+entries.length+tr(' 笔追踪记录移到回收站？不会删除 ERP 库存或扫描记录。')))return;
  const removed=new Set(entries.map(trackerIdentity));
  const nextHidden=[...new Set([...trackerHiddenKeys(),...removed])];
  const nextTracker=trackerRows().filter(r=>!removed.has(trackerIdentity(r)));
- const nextInventory=persistTrackerMetadata(state.inventory,nextTracker,nextHidden);
+ const currentBin=trackerRecycleBin();
+ const keys=new Set(currentBin.map(x=>trackerIdentity(x.entry)));
+ const nextBin=currentBin.slice();
+ for(const entry of entries)if(!keys.has(trackerIdentity(entry))){nextBin.push({entry:{...entry},deletedAt:now()});keys.add(trackerIdentity(entry))}
  trackerDeletionBusy=true;updateTrackerSelectionUI();
  try{
-  if(window.TMCCloud?.isActive()){
-   // One Supabase update for all selected rows. Display refreshes only after success.
-   await window.TMCCloud.updateTrackerMetadata(nextTracker,nextHidden);
-  }else{
-   // Keep a snapshot for rollback if device persistence fails.
-   const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,inventory:state.inventory};
-   state.pendingTracker=nextTracker;state.trackerHiddenKeys=nextHidden;state.inventory=nextInventory;
-   try{await saveStore()}catch(e){Object.assign(state,previous);throw e}
-  }
+  await saveTrackerChange(nextTracker,nextHidden,nextBin);
   selectedTrackerKeys.clear();
-  msg(tr('已移除 ')+entries.length+tr(' 笔追踪记录；ERP 库存与扫描记录保持不变。'));
- }catch(e){console.error(e);msg(tr('批量删除追踪记录失败：')+(e?.message||String(e)))}
- finally{trackerDeletionBusy=false;render()}
+  msg(tr('已移到回收站 ')+entries.length+tr(' 笔，可随时恢复。'));
+ }catch(e){console.error(e);msg(tr('移到回收站失败：')+(e?.message||String(e)))}
+ finally{trackerDeletionBusy=false;render();renderTrackerRecycleBin()}
+}
+const selectedRecycleKeys=new Set();
+function renderTrackerRecycleBin(){
+ const panel=$('trackerRecyclePanel');if(!panel)return;
+ const items=trackerRecycleBin(),valid=new Set(items.map(x=>trackerIdentity(x.entry)));
+ for(const key of selectedRecycleKeys)if(!valid.has(key))selectedRecycleKeys.delete(key);
+ const body=$('trackerRecycleBody');
+ body.innerHTML=items.map(x=>{
+  const r=x.entry,key=trackerIdentity(r),enc=encodeURIComponent(key);
+  return '<tr><td><input type="checkbox" data-recycle-key="'+enc+'" aria-label="'+safe(tr('选择恢复记录')+' '+r.part)+'"'+(selectedRecycleKeys.has(key)?' checked':'')+'></td><td>'+safe(r.part)+'</td><td class="namecol">'+safe(r.name||'')+'</td><td>'+safe(r.warehouse+' / '+r.location)+'</td><td>'+safe(r.lot||tr('无批号'))+'</td><td class="num">'+displayNumber(Number(r.quantity)||0)+'</td><td>'+safe(x.deletedAt||'')+'</td></tr>';
+ }).join('')||'<tr><td class="blank" colspan="7">'+tr('回收站暂无已删除记录')+'</td></tr>';
+ $('trackerRecycleCount').textContent=tr('回收站：')+items.length+tr(' 笔');
+ $('trackerRecycleSelectAll').checked=items.length>0&&items.every(x=>selectedRecycleKeys.has(trackerIdentity(x.entry)));
+ $('trackerRecycleSelectAll').indeterminate=selectedRecycleKeys.size>0&&selectedRecycleKeys.size<items.length;
+ $('trackerRecycleSelectAll').disabled=trackerDeletionBusy||!items.length;
+ $('trackerRecycleRestore').disabled=trackerDeletionBusy||selectedRecycleKeys.size===0;
+ $('trackerRecyclePurge').disabled=trackerDeletionBusy||selectedRecycleKeys.size===0;
+ $('trackerRecycleSelectedCount').textContent=tr('已选择 ')+selectedRecycleKeys.size+tr(' 笔');
+ body.querySelectorAll('input[data-recycle-key]').forEach(el=>el.disabled=trackerDeletionBusy);
+}
+async function restoreTrackerFromRecycleBin(){
+ if(trackerDeletionBusy)return;
+ const entries=trackerRecycleBin().filter(x=>selectedRecycleKeys.has(trackerIdentity(x.entry)));
+ if(!entries.length)return;
+ if(!window.confirm(tr('确认恢复 ')+entries.length+tr(' 笔追踪记录？不会改变已有扫码记录。')))return;
+ const live=trackerRows(),keys=new Set(live.map(trackerIdentity));
+ const existing=new Map(state.inventory.map(r=>[trackerIdentity(r),r]));
+ const conflicting=entries.filter(x=>{
+  const old=existing.get(trackerIdentity(x.entry));
+  return old && Math.abs(Number(old.quantity)-Number(x.entry.quantity))>TOLERANCE;
+ });
+ if(conflicting.length){msg(tr('恢复失败：发现 ERP 数量不同的同一库存项目，请核对资料。'));return}
+ const restored=entries.filter(x=>!keys.has(trackerIdentity(x.entry))).map(x=>x.entry);
+ const restoredKeys=new Set(entries.map(x=>trackerIdentity(x.entry)));
+ const nextTracker=[...live,...restored];
+ const nextHidden=trackerHiddenKeys().filter(k=>!restoredKeys.has(k));
+ const nextBin=trackerRecycleBin().filter(x=>!restoredKeys.has(trackerIdentity(x.entry)));
+ trackerDeletionBusy=true;renderTrackerRecycleBin();
+ try{
+  await saveTrackerChange(nextTracker,nextHidden,nextBin,restored);
+  selectedRecycleKeys.clear();
+  msg(tr('已从回收站恢复 ')+entries.length+tr(' 笔追踪记录。'));
+ }catch(e){console.error(e);msg(tr('恢复失败：')+(e?.message||String(e)))}
+ finally{trackerDeletionBusy=false;render();renderTrackerRecycleBin()}
+}
+async function purgeTrackerRecycleBin(){
+ if(trackerDeletionBusy)return;
+ const keys=new Set([...selectedRecycleKeys]);if(!keys.size)return;
+ if(!window.confirm(tr('永久删除选中的 ')+keys.size+tr(' 笔回收站记录？此操作无法从回收站撤销。')))return;
+ if(!window.confirm(tr('再次确认：永久删除后只能尝试从旧 JSON 备份恢复。确定继续？')))return;
+ const nextBin=trackerRecycleBin().filter(x=>!keys.has(trackerIdentity(x.entry)));
+ trackerDeletionBusy=true;renderTrackerRecycleBin();
+ try{
+  await saveTrackerChange(trackerRows(),trackerHiddenKeys(),nextBin);
+  selectedRecycleKeys.clear();msg(tr('已永久清除 ')+keys.size+tr(' 笔回收站记录。'));
+ }catch(e){console.error(e);msg(tr('永久删除失败：')+(e?.message||String(e)))}
+ finally{trackerDeletionBusy=false;render();renderTrackerRecycleBin()}
 }
 
 
-// V1.3.59: Recover ONLY the two accidentally removed tracker items supplied by
+// V1.3.60: Recover ONLY the two accidentally removed tracker items supplied by
 // the warehouse operator. Require their original tombstones to be present.
 // Nothing changes in current-stage ERP totals or scan history.
 const ACCIDENTAL_TRACKER_RECOVERY=[
@@ -779,7 +860,7 @@ async function restoreAccidentallyDeletedTrackerEntries(){
  }
  const summary=targets.map(r=>r.part+' / '+r.warehouse+' / '+r.location+' / '+r.lot+' / '+displayNumber(r.quantity)+' KG').join('\n');
  if(!window.confirm(tr('确认恢复以下误删的跨储位追踪记录？')+'\n\n'+summary+'\n\n'+tr('只恢复追踪资料，不改变当前 ERP 统计及扫描历史。')))return;
- const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,inventory:state.inventory};
+ const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,trackerRecycleBin:state.trackerRecycleBin,inventory:state.inventory};
  const restored=targets.map(target=>{
   const source=sourceForDeletedTracker(target);
   const row=source||target; // Screenshot-grounded fallback only for a matching deletion tombstone.
@@ -801,7 +882,8 @@ async function restoreAccidentallyDeletedTrackerEntries(){
  try{
   state.pendingTracker=nextTracker;
   state.trackerHiddenKeys=nextHidden;
-  state.inventory=persistTrackerMetadata(nextInventory,nextTracker,nextHidden);
+  state.trackerRecycleBin=trackerRecycleBin().filter(x=>!keys.has(trackerIdentity(x.entry)));
+  state.inventory=persistTrackerMetadata(nextInventory,nextTracker,nextHidden,state.trackerRecycleBin);
   await saveStore();
   // Verify persistence before presenting success (IndexedDB / localStorage).
   const saved=await readStore();
@@ -1126,7 +1208,7 @@ function exportJson(){revokeUrl(new Blob([JSON.stringify({version:2,exportedAt:n
 async function importJson(file){if(window.TMCCloud?.isActive()){msg('云端模式不直接恢复 JSON，请先退出云端并在本机模式恢复。');$('backupInput').value='';return}
  try{let obj=JSON.parse(await file.text());let incoming=obj.state||obj;if(!Array.isArray(incoming.inventory)||!Array.isArray(incoming.history))throw Error('备份格式不正确');
  if(!withConfirm('恢复 JSON 备份会覆盖目前报表与盘点记录。确定继续？'))return;
- state={version:2,inventory:incoming.inventory,history:incoming.history.map(h=>(!incoming.version||incoming.version<2)&&h.status==='accepted'?{...h,status:'legacy',message:'旧版未验证实际位置；需重新盘点'}:h),reportName:incoming.reportName||'',importedAt:incoming.importedAt||'',nextId:incoming.nextId||1,activeLocation:incoming.version>=2?incoming.activeLocation||null:null,pendingTracker:incoming.pendingTracker||trackerFromInventory(incoming.inventory),trackerHiddenKeys:incoming.trackerHiddenKeys||trackerHiddenFromInventory(incoming.inventory),archivedSessions:incoming.archivedSessions||[]};
+ state={version:2,inventory:incoming.inventory,history:incoming.history.map(h=>(!incoming.version||incoming.version<2)&&h.status==='accepted'?{...h,status:'legacy',message:'旧版未验证实际位置；需重新盘点'}:h),reportName:incoming.reportName||'',importedAt:incoming.importedAt||'',nextId:incoming.nextId||1,activeLocation:incoming.version>=2?incoming.activeLocation||null:null,pendingTracker:incoming.pendingTracker||trackerFromInventory(incoming.inventory),trackerHiddenKeys:incoming.trackerHiddenKeys||trackerHiddenFromInventory(incoming.inventory),trackerRecycleBin:incoming.trackerRecycleBin||trackerRecycleFromInventory(incoming.inventory),archivedSessions:incoming.archivedSessions||[]};
   state.nextId=Math.max(0,...state.history.map(x=>Number(x.id)||0))+1;
   await saveStore();restorePositionInputs();render();msg('成功恢复 '+state.inventory.length+' 项库存和 '+state.history.length+' 笔扫描记录');
  }catch(e){msg('备份恢复失败：'+e.message)}finally{$('backupInput').value=''}}
@@ -1141,7 +1223,7 @@ async function clearScans(){if(!state.history.length){msg('没有需要清空的
  state.history=[];await saveStore();render();notice('已清空扫描','ERP 库存资料保留，可以重新盘点。','warn')}
 async function clearAll(){if(!state.inventory.length&&!state.history.length){msg('目前没有盘点资料');return}if(!withConfirm('确定删除本机 ERP 报表以及所有扫描记录？建议先导出 Excel/JSON 备份。'))return;
  if(window.TMCCloud?.isActive()){if(!withConfirm('云端模式：此操作将删除当前账号的所有盘点任务及扫描记录，所有设备都会受到影响。确定永久删除？'))return;try{await window.TMCCloud.clearAll();notice('已清空云端盘点','所有设备上的云端盘点任务已删除。','warn')}catch(e){msg('清空云端失败：'+e.message)}return}
- await stopCamera();closeERPChoice();state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[]};await saveStore();restorePositionInputs();render();notice('盘点资料已清空','请重新导入 ERP 库存报表。','warn')}
+ await stopCamera();closeERPChoice();state={version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[],trackerRecycleBin:[]};await saveStore();restorePositionInputs();render();notice('盘点资料已清空','请重新导入 ERP 库存报表。','warn')}
 function photoError(){msg('本浏览器未提供照片 QR 识别功能。请改用 Chrome Android 相机或 2D 扫描枪。')}
 async function detectPhoto(file){if(!file)return;
  try{if(!('BarcodeDetector'in window))return photoError();const bmp=await createImageBitmap(file);let dec=new BarcodeDetector({formats:['qr_code']});let found=await dec.detect(bmp);bmp.close?.();if(!found.length)throw Error('照片内未侦测到清晰的 QR Code');await performScan(found[0].rawValue)}catch(e){msg('照片读取失败：'+e.message)}finally{$('photoInput').value=''}
@@ -1307,6 +1389,27 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  $('trackerClearSelection').addEventListener('click',()=>{selectedTrackerKeys.clear();updateTrackerSelectionUI()});
  $('trackerBulkDelete').addEventListener('click',()=>{void deleteSelectedTrackerEntries()});
  $('trackerRestoreAccidental').addEventListener('click',()=>{void restoreAccidentallyDeletedTrackerEntries()});
+ $('trackerRecycleToggle').addEventListener('click',()=>{
+  const panel=$('trackerRecyclePanel');panel.hidden=!panel.hidden;
+  $('trackerRecycleToggle').setAttribute('aria-expanded',String(!panel.hidden));
+  renderTrackerRecycleBin();
+ });
+ $('trackerRecycleBody').addEventListener('change',e=>{
+  const el=e.target.closest('input[data-recycle-key]');if(!el||trackerDeletionBusy)return;
+  const key=decodeURIComponent(el.dataset.recycleKey);
+  if(el.checked)selectedRecycleKeys.add(key);else selectedRecycleKeys.delete(key);
+  renderTrackerRecycleBin();
+ });
+ $('trackerRecycleSelectAll').addEventListener('change',e=>{
+  if(trackerDeletionBusy)return;
+  for(const x of trackerRecycleBin()){
+   const k=trackerIdentity(x.entry);
+   if(e.target.checked)selectedRecycleKeys.add(k);else selectedRecycleKeys.delete(k);
+  }
+  renderTrackerRecycleBin();
+ });
+ $('trackerRecycleRestore').addEventListener('click',()=>{void restoreTrackerFromRecycleBin()});
+ $('trackerRecyclePurge').addEventListener('click',()=>{void purgeTrackerRecycleBin()});
  $('crossTrackerDetailsBtn').addEventListener('click',()=>{
   const panel=$('crossTrackerDetails'),next=panel.hidden;
   panel.hidden=!next;
@@ -1366,14 +1469,15 @@ window.StockTakeCore={
   getState:()=>state,
   applyRemote:remote=>{
     const position=state.activeLocation;
-    state={...state,...remote,pendingTracker:trackerFromInventory(remote.inventory),trackerHiddenKeys:trackerHiddenFromInventory(remote.inventory),activeLocation:position};
+    state={...state,...remote,pendingTracker:trackerFromInventory(remote.inventory),trackerHiddenKeys:trackerHiddenFromInventory(remote.inventory),trackerRecycleBin:trackerRecycleFromInventory(remote.inventory),activeLocation:position};
     quickSwitchUI(false);render();renderComparison(null);
   },
   setPosition:position=>{state.activeLocation=position;restorePositionInputs()},
   restoreLocal:async()=>{
     const restored=await readStore();
-    state=restored&&Array.isArray(restored.inventory)&&Array.isArray(restored.history)?{...state,...restored}:{version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[]};
+    state=restored&&Array.isArray(restored.inventory)&&Array.isArray(restored.history)?{...state,...restored}:{version:2,inventory:[],history:[],reportName:'',importedAt:'',nextId:1,activeLocation:null,pendingTracker:[],trackerHiddenKeys:[],trackerRecycleBin:[]};
     state.trackerHiddenKeys=state.trackerHiddenKeys||trackerHiddenFromInventory(state.inventory);
+    state.trackerRecycleBin=state.trackerRecycleBin||trackerRecycleFromInventory(state.inventory);
     state.nextId=Math.max(0,...state.history.map(h=>Number(h.id)||0))+1;
     restorePositionInputs();render();renderComparison(null);
   },

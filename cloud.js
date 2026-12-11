@@ -117,25 +117,29 @@ async function insertScan(raw,chosenKey=null){ensure();
  await loadRemote();window.StockTakeCore.showCloudScan(rec);
  return rec;
 }
-async function updateTrackerMetadata(ledger,hidden){
+async function updateTrackerMetadata(ledger,hidden,recycleBin=[],restoreEntries=[]){
  ensure();
  if(!batch)throw Error(t('云端没有当前盘点任务。','No active cloud stock take.'));
  const currentBatchId=batch.id;
- // Use the latest batch inventory as the source to avoid overwriting a
- // newer scan/import state with an out-of-date local copy.
  const {data:latest,error:readError}=await client.from('stocktake_batches').select('inventory').eq('id',currentBatchId).eq('owner_id',user.id).single();
  if(readError)throw readError;
- const inventory=Array.isArray(latest?.inventory)?latest.inventory:[];
+ const inventory=Array.isArray(latest?.inventory)?latest.inventory.slice():[];
  if(!inventory.length)throw Error(t('云端库存资料为空。','The cloud inventory is empty.'));
- const saved=Array.isArray(inventory[0].__trackerHiddenKeys)?inventory[0].__trackerHiddenKeys:[];
- const mergedHidden=[...new Set([...saved,...hidden])];
- const existing=Array.isArray(inventory[0].__pendingTracker)?inventory[0].__pendingTracker:ledger;
- const identity=r=>[r.part,r.warehouse,r.location,r.lot||''].map(v=>String(v??'').normalize('NFKC').trim().replace(/^['\"“”]+|['\"“”]+$/g,'').replace(/\s+/g,'').toUpperCase()).join('\u001f');
- const removed=new Set(mergedHidden);
- const updated=inventory.map((row,i)=>i===0?{
-   ...row,__pendingTracker:existing.filter(r=>!removed.has(identity(r))),__trackerHiddenKeys:mergedHidden
- }:row);
- const {data:written,error}=await client.from('stocktake_batches').update({inventory:updated}).eq('id',currentBatchId).eq('owner_id',user.id).select('id');
+ const identity=r=>[r.part,r.warehouse,r.location,r.lot||''].map(v=>String(v??'').normalize('NFKC').trim().replace(/^['"“”]+|['"“”]+$/g,'').replace(/\s+/g,'').toUpperCase()).join('\u001f');
+ const oldHidden=new Set(Array.isArray(inventory[0].__trackerHiddenKeys)?inventory[0].__trackerHiddenKeys:[]);
+ const oldBin=Array.isArray(inventory[0].__trackerRecycleBin)?inventory[0].__trackerRecycleBin:[];
+ const nextBin=Array.isArray(recycleBin)?recycleBin:oldBin;
+ const newLiveKeys=new Set(ledger.map(identity));
+ // A key absent from both the live ledger and the new recycle bin was permanently purged.
+ const nextHidden=[...new Set([...oldHidden,...hidden])].filter(k=>!newLiveKeys.has(k));
+ const existing=new Map(inventory.map(r=>[identity(r),r]));
+ for(const entry of restoreEntries){
+  const k=identity(entry),before=existing.get(k);
+  if(before&&Math.abs(Number(before.quantity)-Number(entry.quantity))>0.001)throw Error('ERP quantity conflict in restored tracking row');
+  if(!before){const row={...entry,__currentStage:false};inventory.push(row);existing.set(k,row)}
+ }
+ inventory[0]={...inventory[0],__pendingTracker:ledger,__trackerHiddenKeys:nextHidden,__trackerRecycleBin:nextBin};
+ const {data:written,error}=await client.from('stocktake_batches').update({inventory}).eq('id',currentBatchId).eq('owner_id',user.id).select('id');
  if(error)throw error;
  if(!Array.isArray(written)||written.length!==1)throw Error(t('云端删除没有成功保存，请检查数据库权限。','Cloud tracking change was not saved; check database permissions.'));
  await loadRemote();
