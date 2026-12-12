@@ -287,11 +287,39 @@ async function confirmQuickSwitch(){
  msg('已切换 Racking '+(manual.manualRacking||'—')+' / Row '+(manual.manualRow||'—'));
  $('scanInput').focus();
 }
+// V1.3.61: Suggest (not confirm) actual positions from the NEW ERP import.
+// The old pending-tracking inventory must never affect these suggestions.
+function prefillPositionFromCurrentERP(force=false){
+ const hint=$('erpPositionPrefillNote');
+ if(state.activeLocation){if(hint)hint.textContent='';return}
+ const current=currentStageInventory();
+ if(!current.length){if(hint)hint.textContent='';return}
+ const whs=[...new Set(current.map(r=>cleanCode(r.warehouse)).filter(Boolean))].sort();
+ const locs=[...new Set(current.map(r=>cleanCode(r.location)).filter(Boolean))].sort();
+ const whField=$('actualWarehouse'),locField=$('actualLocation');
+ // Never overwrite manual edits unless the operator explicitly requests it.
+ if(force||!whField.value.trim()){
+  if(whs.length<=20)whField.value=warehouseText(whs);
+ }
+ if(force||!locField.value.trim()){
+  if(locs.length<=20)locField.value=locationText(locs);
+  else if(force)locField.value='';
+ }
+ if(hint){
+  if(whs.length>20||locs.length>20){
+   hint.textContent=tr('ERP 中有超过 20 个不同仓库或储位。为了避免遗漏，请手动填写本次实际盘点位置；系统不会自动确认。');
+  }else{
+   hint.textContent=tr('已根据当前 ERP 报表预填仓库和储位（仓库 ')+whs.length+tr(' 个，储位 ')+locs.length+tr(' 个）。请核对实物位置后点击确认当前盘点位置。');
+  }
+ }
+ updatePositionUI();
+}
 function restorePositionInputs(){
  $('actualWarehouse').value=warehouseText(savedWarehouses(state.activeLocation));
  $('actualLocation').value=locationText(savedLocations(state.activeLocation));
  $('manualRacking').value=state.activeLocation?.manualRacking||'';
  $('manualRow').value=state.activeLocation?.manualRow||'';
+ if(!state.activeLocation)prefillPositionFromCurrentERP();
  updatePositionUI();quickSwitchUI(true);
 }
 function updatePositionUI(){
@@ -1257,6 +1285,7 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  $('demoBtn').addEventListener('click',async()=>{dataFile='Sample_ERP_Report.csv';parsed={current:candidateSheet({name:'Demo',rows:[['料件編號','品名','規格','倉庫編號','儲位','批號','庫存數量','庫存單位'],['5899951013108','Sweep keep Sample (-35 mesh)-Slag TRC-Mixed','Mixed','L002','3A1-113','20260617','190.300','KG']]})};showMapping();msg(tr('示例报表已读取，请确认导入'))});
  $('actualWarehouse').addEventListener('input',updatePositionUI);$('actualLocation').addEventListener('input',updatePositionUI);$('manualRacking').addEventListener('input',updatePositionUI);$('manualRow').addEventListener('input',updatePositionUI);
  $('confirmPosition').addEventListener('click',confirmPhysicalPosition);
+ $('erpPositionPrefillBtn').addEventListener('click',()=>prefillPositionFromCurrentERP(true));
  $('finishLocationBtn').addEventListener('click',()=>{void finishLocationAndMoveNext()});
  $('quickRacking').addEventListener('input',quickSwitchChanged);$('quickRow').addEventListener('input',quickSwitchChanged);
  $('quickConfirmPosition').addEventListener('click',confirmQuickSwitch);
@@ -1468,9 +1497,14 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
 window.StockTakeCore={
   getState:()=>state,
   applyRemote:remote=>{
-    const position=state.activeLocation;
+    const previousImport=state.reportName+'|'+state.importedAt;
+    const changedImport=previousImport!==remote.reportName+'|'+remote.importedAt;
+    // A different cloud ERP report must never inherit confirmation of an older physical area.
+    const position=changedImport?null:state.activeLocation;
     state={...state,...remote,pendingTracker:trackerFromInventory(remote.inventory),trackerHiddenKeys:trackerHiddenFromInventory(remote.inventory),trackerRecycleBin:trackerRecycleFromInventory(remote.inventory),activeLocation:position};
-    quickSwitchUI(false);render();renderComparison(null);
+    if(changedImport)restorePositionInputs();
+    else quickSwitchUI(false);
+    render();renderComparison(null);
   },
   setPosition:position=>{state.activeLocation=position;restorePositionInputs()},
   restoreLocal:async()=>{
