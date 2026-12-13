@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.63: immediately retire found cross-location pending items on Excel export. */
+/* TMC Stock Take V1.3.64: exporting closes the current ERP stage; only a freshly imported ERP report appears in Import. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -669,7 +669,7 @@ function render(){const sums=scannedSum(),items=state.inventory.map(r=>{const s=
  renderCrossTracker();renderTrackerRecycleBin();
  $('progressFill').style.width=(stageTotal?done/stageTotal*100:0)+'%';$('progressLabel').textContent=tr('本阶段完成率 ')+(stageTotal?Math.round(done/stageTotal*100):0)+'%（'+done+' / '+stageTotal+' 项）';
  $('warehouseOptions').innerHTML=[...new Set(state.inventory.map(x=>x.warehouse))].sort().map(x=>'<option value="'+safe(x)+'"></option>').join('');
- $('reportInfo').innerHTML=state.reportName?'<span><strong>'+safe(state.reportName)+'</strong><br><span class="muted">'+safe(state.importedAt)+' · '+total+tr(' 个合并库存项目')+'</span></span><span class="pill ok">'+tr('报表已导入')+'</span>':'<span class="muted">'+tr('尚未导入报表')+'</span>';
+ $('reportInfo').innerHTML=(state.reportName&&!/^Pending from /i.test(state.reportName))?'<span><strong>'+safe(state.reportName)+'</strong><br><span class="muted">'+safe(state.importedAt)+' · '+stageTotal+tr(' 个合并库存项目')+'</span></span><span class="pill ok">'+tr('报表已导入')+'</span>':'<span class="muted">'+tr('尚未导入报表')+'</span>';
  // Latest successfully counted ERP row goes first, then earlier completed rows.
  // Use the ordered scan history (cloud returns oldest-first) and the exact ERP
  // row key, not just part/lot. Do not sort or mutate the saved ERP/history data.
@@ -935,6 +935,46 @@ async function retireExportedFoundTrackerItems(snapshot){
  render();
  return foundKeys.size;
 }
+// Export is the END of an ERP stage, not a placeholder ERP import.
+// Completed/failed scans remain in archivedSessions (local) or the previous
+// cloud batch. Only unresolved ERP lines become cross-location tracking rows.
+async function closeERPStageAfterExport(){
+ if(!state.reportName||/^Pending from /i.test(state.reportName))return 0;
+ const ledger=buildTrackerForHandoff();
+ const carry=ledger.map(r=>({...r,__currentStage:false}));
+ const packed=persistTrackerMetadata(carry,ledger,trackerHiddenKeys(),trackerRecycleBin());
+ const oldStage={at:now(),reportName:state.reportName,importedAt:state.importedAt,inventory:state.inventory,history:state.history};
+ if(window.TMCCloud?.isActive()){
+  // A new blank-name cloud batch closes the previous batch without deleting it.
+  // It can contain private pending-matching rows, but has no newly imported ERP.
+  // A single legacy row is retained only as a metadata carrier when the
+  // tracker is empty but the recycle bin or hidden keys must survive.
+  if(!packed.length&&(trackerRecycleBin().length||trackerHiddenKeys().length)&&state.inventory.length){
+   const original=state.inventory[0],key=keyOf(original);
+   const hidden=[...new Set([...trackerHiddenKeys(),key])];
+   packed.push({...original,__currentStage:false,__pendingTracker:ledger,__trackerHiddenKeys:hidden,__trackerRecycleBin:trackerRecycleBin()});
+  }
+  const ok=await window.TMCCloud.importInventory({inventory:packed,reportName:'',importedAt:'',skipConfirm:true});
+  if(!ok)throw Error('Cloud stage archive cancelled');
+  state.activeLocation=null;
+ }else{
+  const before=state;
+  state={...state,archivedSessions:[...(state.archivedSessions||[]),oldStage],inventory:packed,
+    history:[],nextId:1,pendingTracker:ledger,reportName:'',importedAt:'',activeLocation:null};
+  try{
+   await saveStore();
+   const saved=await readStore();
+   if(!saved||saved.reportName!==''||!Array.isArray(saved.archivedSessions)||
+      saved.archivedSessions.length!==state.archivedSessions.length)
+    throw Error('Stage closure was not saved; check local device storage');
+  }catch(e){state=before;render();throw e}
+ }
+ closeERPChoice();
+ for(const id of ['actualWarehouse','actualLocation','manualRacking','manualRow','quickRacking','quickRow'])$(id).value='';
+ restorePositionInputs();renderComparison(null);render();
+ window.TMCPageNav?.activate('import');
+ return ledger.length;
+}
 // Exports and on-screen Reconciliation refer to the same CURRENT stage.
 // Past pending rows are carried only for scan matching and PendingTracking.
 function exportRows(){const sums=scannedSum();return currentStageInventory().map(r=>{let s=sums.get(keyOf(r))||{sum:0,count:0},diff=round3(s.sum-r.quantity);return {...r,scanned:s.sum,difference:diff,count:s.count,status:classify(r,s.sum)}})}
@@ -1066,6 +1106,11 @@ function exportScanProduct(h,inventory){
  const r=candidates[0];return {name:r.name||'',spec:r.spec||''};
 }
 async function exportExcel(){
+ if(pendingERPScan){msg(tr('请先完成或取消待选择的 ERP 库存项目'));return false}
+ if(state.reportName&&!/^Pending from /i.test(state.reportName)&&
+    !withConfirm(reportLabel(
+      '导出 Excel 将结束当前 ERP 盘点阶段：旧报表会从 ERP 导入页面移除，当前扫描记录存入阶段历史，仍未找到的库存保留在跨储位追踪。请先备份 JSON，并在继续前确认 Excel 文件已经能够下载。是否导出并结束本阶段？',
+      'Exporting Excel will close the current ERP stage. The old report will disappear from ERP Import, scan history will be archived, and unresolved items will remain in cross-location tracking. Back up JSON first and verify the download. Export and close this stage?')))return false;
  // A stage may have no newly imported ERP rows while previously retained
  // pending items have already been found. Exporting their tracking evidence
  // and retiring them must still work, without a second ERP import.
@@ -1144,46 +1189,26 @@ async function exportExcel(){
    'Excel download started, but found tracking items could not be retired. The next stage will not start. Keep the downloaded workbook and check local storage or cloud permissions.'));
   return false;
  }
- msg(reportLabel('Excel 已发起下载，包含四份工作表；已找到的旧库存 '+retired+' 笔退出下阶段待查清单。请先确认文件成功保存。',
-  'Excel download started with 4 worksheets. '+retired+' found previous-location items were retired from future pending tracking. Verify the file was saved.'));
+ let carried=0;
+ try{carried=await closeERPStageAfterExport();}
+ catch(stageError){
+  console.error('Workbook download started, but stage closure failed:',stageError);
+  msg(reportLabel('Excel 已发起下载，但旧阶段未能完成归档，请检查本机存储或云端连接后重试。',
+   'Excel download started, but the stage could not be archived. Check local storage or the cloud connection before retrying.'));
+  return false;
+ }
+ msg(reportLabel('Excel 已发起下载。旧 ERP 报表已退出当前盘点，当前扫描历史已归档；待追踪库存 '+carried+' 笔。请确认文件已保存。',
+  'Excel download started. The previous ERP report is no longer active and scan history was archived; '+carried+' pending items remain tracked. Verify the file was saved.'));
  return true;
  }catch(e){console.error(e);msg('Excel 导出失败：'+e.message);return false}
 }
 // End only the current physical location session. Never delete scans or ERP rows.
 // The workbook is a cumulative snapshot; the next location continues the same ERP task.
 async function finishLocationAndMoveNext(){
- const btn=$('finishLocationBtn');
- if(!state.inventory.length||!state.activeLocation){msg('请先导入 ERP 并确认当前盘点位置');return}
- if(pendingERPScan){msg('请先完成或取消待选择的 ERP 库存项目');return}
- const pending=pendingInventoryForHandoff();
- if(!pending.length){msg('所有 ERP 项目已盘点，没有可转到下一储位的未盘点记录。');return}
- if(!withConfirm('将导出四份工作表的 Excel，并建立只保留未盘点库存的新盘点阶段。原阶段的已完成记录保存在本次 Excel 中，云端旧阶段也保留在历史任务里。请确保备份成功后再继续。'))return;
- btn.disabled=true;
- try{
-  const ok=await exportExcel();
-  if(!ok){msg('Excel 导出失败；原盘点资料未清空。');return}
-  const ledger=buildTrackerForHandoff();
-  const incoming=inventoryWithTracker(pending.map(r=>({...r,__currentStage:false})),ledger);
-  await stopCamera();closeERPChoice();
-  if(window.TMCCloud?.isActive()){
-   // Cloud creates a new batch, preserving the previous scans in the former
-   // batch. No database table migrations are needed.
-   const saved=await window.TMCCloud.importInventory({inventory:incoming,reportName:'Pending from '+(state.reportName||'ERP'),importedAt:now()});
-   if(!saved){msg('交接已取消，原盘点任务没有更动。');return}
-   state.pendingTracker=ledger;
-  }else{
-   state.archivedSessions=[...(state.archivedSessions||[]),{at:now(),reportName:state.reportName,inventory:state.inventory,history:state.history}];
-   state.pendingTracker=ledger;
-   state.inventory=incoming;state.history=[];state.nextId=1;state.reportName='Pending from '+(state.reportName||'ERP');state.importedAt=now();
-  }
-  state.activeLocation=null;
-  await saveStore();
-  for(const id of ['actualWarehouse','actualLocation','manualRacking','manualRow','quickRacking','quickRow'])$(id).value='';
-  updatePositionUI();quickSwitchUI(true);render();renderComparison(null);
-  window.TMCPageNav?.activate('import');$('actualWarehouse').focus({preventScroll:true});
-  msg('交接完成：只保留未盘点库存。可设置下一储位或上传下一份 ERP 报表；未盘点追踪表会记录找到的实际位置。');
- }catch(e){console.error(e);msg('交接失败，原数据未主动清除：'+e.message)}
- finally{btn.disabled=!state.activeLocation||!state.inventory.length}
+ if(!state.reportName){msg(tr('请先导入 ERP 报表'));return}
+ const ok=await exportExcel();
+ if(ok)msg(reportLabel('当前储位已导出并归档。ERP 导入页面将保持空白，直到上传新的 ERP 报表；未找到的记录可继续跨储位追踪。',
+  'The current stage was exported and archived. ERP Import stays empty until a new file is uploaded; unresolved inventory remains in cross-location tracking.'));
 }
 function exportJson(){revokeUrl(new Blob([JSON.stringify({version:2,exportedAt:now(),state},null,2)],{type:'application/json'}),'TMC_StockTake_Backup_'+stamp()+'.json');msg('JSON 备份已下载')}
 async function importJson(file){if(window.TMCCloud?.isActive()){msg('云端模式不直接恢复 JSON，请先退出云端并在本机模式恢复。');$('backupInput').value='';return}

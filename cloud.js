@@ -98,7 +98,7 @@ function subscribe(){if(channel&&client){client.removeChannel(channel);channel=n
  document.addEventListener('visibilitychange',()=>{if(enabled&&document.visibilityState==='visible')loadRemote().catch(showError)},{passive:true});
 }
 function ensure(){if(!enabled||!user)throw Error(t('请先登录云端账号。','Sign in to cloud mode first.'));if(!navigator.onLine)throw Error(t('网络离线：本次扫描未保存，请联网后重新扫描。','Offline: scan NOT saved. Please rescan when online.'))}
-async function importInventory(data){ensure();if(batch&&!confirm(t('上传新报表会建立一个新的云端盘点任务，旧任务将保留为历史，但不再显示。确定继续？','Importing creates a new cloud stock take. Previous batches stay in the database but are no longer shown. Continue?')))return false;
+async function importInventory(data){ensure();if(batch&&!data.skipConfirm&&!confirm(t('上传新报表会建立一个新的云端盘点任务，旧任务将保留为历史，但不再显示。确定继续？','Importing creates a new cloud stock take. Previous batches stay in the database but are no longer shown. Continue?')))return false;
  const {error}=await client.from('stocktake_batches').insert({owner_id:user.id,report_name:data.reportName,imported_at:data.importedAt,inventory:data.inventory});if(error)throw error;
  await loadRemote();setStatus(t('✓ 云端 ERP 报表已上传','✓ ERP report uploaded to cloud'));return true;
 }
