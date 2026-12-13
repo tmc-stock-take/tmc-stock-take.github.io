@@ -1,4 +1,4 @@
-/* Stock Take V1.3.64: complete English UI and messages. Imported ERP values remain unchanged. */
+/* Stock Take V1.3.65: complete English UI and messages. Imported ERP values remain unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
@@ -160,7 +160,7 @@ const raw = [
 ['已直接下载一个 Excel (.xlsx) 文件，内含 3 个工作表。请用 Microsoft Excel 或 Excel Online 打开，不要解压。','Excel (.xlsx) downloaded with 3 worksheets. Open it in Microsoft Excel or Excel Online; do not unzip.'],
 ['隐藏','Hide'],
 ["例如 A001, B002, L002","e.g. A001, B002, L002"],
-["TMC Stock Take V1.3.64 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.64 · Local mode stores data only on this device; after signing in to the cloud, ERP and scan data are stored in Supabase · Export Excel/JSON backups regularly."],
+["TMC Stock Take V1.3.65 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份","TMC Stock Take V1.3.65 · Local mode stores data only on this device; after signing in to the cloud, ERP and scan data are stored in Supabase · Export Excel/JSON backups regularly."],
 ["上传的 ERP 报表找不到料号 ","Part No. not found in the imported ERP report: "],
 [" / 批号 "," / Lot No. "],
 ["；本次未盘点。","; this scan was not counted."],
@@ -323,6 +323,7 @@ const raw = [
 ['扫码提示音 / Beep sound','Beep sound'],['♫ 试听 / Test','♫ Test Beep'],
 ['成功、位置差异、重复和错误分别提示','Different sounds for success, location variance, duplicate and error'],
 ['音效风格 / Beep style','Beep style'],['清脆 / Crisp','Crisp'],['扫描枪 / Scanner','Scanner'],['柔和 / Soft','Soft'],
+['成功提示音 / Success sound','Success sound'],['柔和双音 / Gentle chime','Gentle chime'],['双声叮 / Double ding','Double ding'],['短提示音 / Short beep','Short beep'],['原有声音 / Original','Original'],
 ['音量 / Volume','Volume'],['试听结果 / Test result','Test result'],['成功 / Success','Success'],['位置差异 / Variance','Location variance'],['重复 / Duplicate','Duplicate'],['错误 / Error','Error'],
 ['↓ 导出 Excel (.xlsx)','↓ Export Excel (.xlsx)'],
 ['已盘点标签','Counted Labels'],['QR 标签（仅参考）','QR Label (reference only)'],
