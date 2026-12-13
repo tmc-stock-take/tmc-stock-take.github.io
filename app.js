@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.62: retire found cross-location pending items after Excel export; retain scan history. */
+/* TMC Stock Take V1.3.63: immediately retire found cross-location pending items on Excel export. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -923,16 +923,17 @@ function carryInventoryIntoNewReport(incoming){
 // successfully found previous-location items. Keep their ERP/scans and the
 // exported proof; remaining not-found items continue to the next stage.
 async function retireExportedFoundTrackerItems(snapshot){
- const found=snapshot.filter(r=>!!r.foundLabel);
- if(!found.length)return 0;
- const foundKeys=new Set(found.map(trackerIdentity));
+ // The snapshot is captured BEFORE Excel generation. Do not wait for another
+ // ERP import, scan, or stage handoff before removing found items from tracking.
+ const foundKeys=new Set(snapshot.filter(r=>!!r.foundLabel).map(trackerIdentity));
+ if(!foundKeys.size)return 0;
  const remaining=trackerRows().filter(r=>!foundKeys.has(trackerIdentity(r)));
  const hidden=[...new Set([...trackerHiddenKeys(),...foundKeys])];
  await saveTrackerChange(remaining,hidden,trackerRecycleBin());
  selectedTrackerKeys.clear();
  selectedTrackerRowKey=null;
  render();
- return found.length;
+ return foundKeys.size;
 }
 // Exports and on-screen Reconciliation refer to the same CURRENT stage.
 // Past pending rows are carried only for scan matching and PendingTracking.
@@ -1064,7 +1065,12 @@ function exportScanProduct(h,inventory){
  if(productKeys.size!==1)return {name:'',spec:''};
  const r=candidates[0];return {name:r.name||'',spec:r.spec||''};
 }
-async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP 报表');return}
+async function exportExcel(){
+ // A stage may have no newly imported ERP rows while previously retained
+ // pending items have already been found. Exporting their tracking evidence
+ // and retiring them must still work, without a second ERP import.
+ const snapshot=resolvedTracker();
+ if(!state.inventory.length&&!snapshot.length){msg('请先导入 ERP 报表');return false}
  try{
  const rows=exportRows(),history=state.history,qtyChecks=historicalQuantityChecks();
  const counts={done:rows.filter(r=>r.status==='done').length,pending:rows.filter(r=>r.status==='pending').length,short:rows.filter(r=>r.status==='short').length,over:rows.filter(r=>r.status==='over').length};
@@ -1094,7 +1100,7 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const rec=[headers.reconciliation,...rows.map(r=>[reportState(r.status),r.part,labelForERP(r,labelsByERP),r.name,r.spec,r.warehouse,r.location,r.lot,r.quantity,r.scanned,r.difference,r.count,locationExceptionCount(r,history),matchedActualPosition(r,history),matchedManualValue(r,history,'manualRacking'),matchedManualValue(r,history,'manualRow'),''])];
  const scan=[headers.scan,...history.map((h,i)=>{const product=exportScanProduct(h,state.inventory);return [h.at,reportScanState(h),h.label||'',h.part||'',product.name,product.spec,reportERPNoLot(h),h.lot||'',h.warehouse||'',h.location||'',h.erpWarehouse||'',h.erpLocation||'',h.positionChecks?(h.positionChecks.erpInActual?L('是','Yes'):L('否','No')):'',Number.isFinite(h.weight)?h.weight:'',qtyChecks[i]?.erp??'',qtyChecks[i]?.scanned??'',qtyChecks[i]?.diff??'',qtyChecks[i]?(qtyChecks[i].valid?L('符合','Match'):L('不符合','Not Matched')):'','']})];
 
- const trackingBase=resolvedTracker(),trackSeen=new Set(trackingBase.map(trackerIdentity)),hiddenTracker=new Set(trackerHiddenKeys());
+ const trackingBase=snapshot.slice(),trackSeen=new Set(trackingBase.map(trackerIdentity)),hiddenTracker=new Set(trackerHiddenKeys());
  // Before the first handoff, provide a useful pending snapshot. Once a
  // tracking ledger exists, keep it exclusive to PREVIOUSLY retained items:
  // new-stage pending rows belong to Reconciliation, not PendingTracking.
@@ -1131,7 +1137,7 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  // The workbook contains all found entries BEFORE they are retired.
  // Do not advance the next stock-take stage if the local/cloud save fails.
  let retired=0;
- try{retired=await retireExportedFoundTrackerItems(resolvedTracker());}
+ try{retired=await retireExportedFoundTrackerItems(snapshot);}
  catch(saveError){
   console.error('Exported workbook, but found-tracking retirement failed:',saveError);
   msg(reportLabel('Excel 已发起下载，但已找到记录未能保存为已完成追踪；不会开始下一阶段。请保留下载文件，检查本机存储或云端权限后重试。',
