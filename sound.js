@@ -1,13 +1,13 @@
-/* TMC Stock Take V1.3.69 — clear and distinct success cue; offline Web Audio. */
+/* TMC Stock Take V1.3.70 — crisp ding success sound; offline Web Audio, no sound files. */
 (()=>{'use strict';
  const KEY_ON='tmc_stocktake_beep_enabled_v132';
  const KEY_STYLE='tmc_stocktake_beep_style_v135';
  const KEY_VOL='tmc_stocktake_beep_volume_v135';
  const TYPES=['success','warning','duplicate','error'];
- const KEY_SUCCESS='tmc_stocktake_success_sound_v1369';
- const SUCCESS_SOUNDS=['clear','softelectronic','gentle','double','short','bell','warm','rising','scannerlite','original'];
+ const KEY_SUCCESS='tmc_stocktake_success_sound_v1370';
+ const SUCCESS_SOUNDS=['crispding','gentle','double','short','bell','warm','rising','scannerlite','original'];
  const STYLES=['crisp','scanner','soft'];
- let enabled=true,style='crisp',volume=60,successSound='clear',context=null;
+ let enabled=true,style='crisp',volume=60,successSound='crispding',context=null;
  try{
    enabled=localStorage.getItem(KEY_ON)!=='off';
    const savedStyle=localStorage.getItem(KEY_STYLE);if(STYLES.includes(savedStyle))style=savedStyle;
@@ -35,17 +35,13 @@
  }
  function schedule(c,type){const t=c.currentTime+.012;
    if(type==='success'){
-     if(successSound==='clear'){
-       // Clear, brief and controlled confirmation. Distinct bright transient
-       // followed by a firm tonal body; audible on small tablet speakers.
-       // The envelopes prevent abrupt clicks and excessive peak gain.
-       tone(c,t,1040,.14,.235,'triangle',1160);
-       tone(c,t+.002,1740,.072,.085,'sine',1800);
-     }else if(successSound==='softelectronic'){
-       // New soft electronic confirmation: a single ~150 ms rounded chirp.
-       // Pure sine wave, subtle upward pitch movement, no piercing harmonics.
-       // The short body and soft level distinguish success from warning/duplicate.
-       tone(c,t,590,.15,.115,'sine',700);
+     if(successSound==='crispding'){
+       // Crisp single 'ding' with a light metallic overtone and clean decay.
+       // Attack is fast but smoothed to avoid clicks; each partial stays at a
+       // moderate level for comfortable repeated scanning.
+       tone(c,t,880,.205,.19,'sine',880);
+       tone(c,t+.002,1760,.108,.062,'sine',1760);
+       tone(c,t+.003,2640,.052,.018,'sine',2640);
      }else if(successSound==='gentle'){
        // Gentle two-note chime: no harsh high-frequency harmonics.
        tone(c,t,587.33,.11,.13,'sine',587.33);
