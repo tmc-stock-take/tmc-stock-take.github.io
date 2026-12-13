@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.56: cross-location tracker highlight matches ERP reconciliation selected row style. */
+/* TMC Stock Take V1.3.62: retire found cross-location pending items after Excel export; retain scan history. */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -287,7 +287,7 @@ async function confirmQuickSwitch(){
  msg('已切换 Racking '+(manual.manualRacking||'—')+' / Row '+(manual.manualRow||'—'));
  $('scanInput').focus();
 }
-// V1.3.61: Suggest (not confirm) actual positions from the NEW ERP import.
+// V1.3.62: Suggest (not confirm) actual positions from the NEW ERP import.
 // The old pending-tracking inventory must never affect these suggestions.
 function prefillPositionFromCurrentERP(force=false){
  const hint=$('erpPositionPrefillNote');
@@ -846,89 +846,6 @@ async function purgeTrackerRecycleBin(){
 }
 
 
-// V1.3.60: Recover ONLY the two accidentally removed tracker items supplied by
-// the warehouse operator. Require their original tombstones to be present.
-// Nothing changes in current-stage ERP totals or scan history.
-const ACCIDENTAL_TRACKER_RECOVERY=[
- {part:'5003252537009',name:'WS - Fiber Granule',spec:'Blank PCB Mix',warehouse:'A001',location:'2C2',lot:'VEL1902-1',quantity:160.710,unit:'KG'},
- {part:'5003492291009',name:'WS - Fiber Powder',spec:'Blank PCB Single Layer',warehouse:'A001',location:'2C2-01',lot:'50034-2204-01',quantity:172.000,unit:'KG'}
-];
-function accidentallyDeletedTrackerCandidates(){
- const hidden=new Set(trackerHiddenKeys());
- const live=new Set(trackerRows().map(trackerIdentity));
- return ACCIDENTAL_TRACKER_RECOVERY.filter(r=>hidden.has(trackerIdentity(r))&&!live.has(trackerIdentity(r)));
-}
-function sourceForDeletedTracker(target){
- const k=trackerIdentity(target);
- const archived=(state.archivedSessions||[]).slice().reverse();
- const sources=[
-  ...(state.inventory||[]),
-  ...(Array.isArray(state.pendingTracker)?state.pendingTracker:[]),
-  ...archived.flatMap(s=>[...(s.inventory||[]),...(s.pendingTracker||[])]),
-  ...(Array.isArray(state.inventory?.[0]?.__pendingTracker)?state.inventory[0].__pendingTracker:[])
- ];
- return sources.find(r=>trackerIdentity(r)===k&&Number.isFinite(Number(r.quantity))&&Math.abs(Number(r.quantity)-target.quantity)<=TOLERANCE)||null;
-}
-async function restoreAccidentallyDeletedTrackerEntries(){
- if(trackerDeletionBusy)return;
- if(window.TMCCloud?.isActive()){
-  msg(tr('请先切换到本机模式再恢复误删追踪记录。'));return;
- }
- const targets=accidentallyDeletedTrackerCandidates();
- if(!targets.length){
-  msg(tr('没有找到这两笔已删除记录的标记；数据未更改。请检查原始 JSON 备份。'));
-  return;
- }
- // Do not revive a row if an ERP item with the same identity now carries
- // a different quantity; that would make one-label matching misleading.
- const mismatches=targets.filter(t=>(state.inventory||[]).some(r=>trackerIdentity(r)===trackerIdentity(t)&&Math.abs(Number(r.quantity)-t.quantity)>TOLERANCE));
- if(mismatches.length){
-  msg(tr('同料号和批号的 ERP 数量已改变，请先核对原始备份；未恢复记录。'));
-  return;
- }
- const summary=targets.map(r=>r.part+' / '+r.warehouse+' / '+r.location+' / '+r.lot+' / '+displayNumber(r.quantity)+' KG').join('\n');
- if(!window.confirm(tr('确认恢复以下误删的跨储位追踪记录？')+'\n\n'+summary+'\n\n'+tr('只恢复追踪资料，不改变当前 ERP 统计及扫描历史。')))return;
- const previous={pendingTracker:state.pendingTracker,trackerHiddenKeys:state.trackerHiddenKeys,trackerRecycleBin:state.trackerRecycleBin,inventory:state.inventory};
- const restored=targets.map(target=>{
-  const source=sourceForDeletedTracker(target);
-  const row=source||target; // Screenshot-grounded fallback only for a matching deletion tombstone.
-  if(source&&Math.abs(Number(source.quantity)-target.quantity)>TOLERANCE)throw Error('ERP quantity does not match the deleted record');
-  const entry={...trackerEntry(row,null),...('recordedAt' in row?row:{}),foundAt:'',foundWarehouse:'',foundLocation:'',foundLabel:'',multipleLocations:false};
-  return {row:{...row,__currentStage:false},entry};
- });
- const keys=new Set(targets.map(trackerIdentity));
- const nextHidden=trackerHiddenKeys().filter(k=>!keys.has(k));
- const nextTracker=[...trackerRows(),...restored.map(x=>x.entry)];
- const existing=new Set((state.inventory||[]).map(keyOf));
- const nextInventory=(state.inventory||[]).slice();
- for(const x of restored){
-  const k=keyOf(x.row);
-  if(!existing.has(k)){nextInventory.push(x.row);existing.add(k)}
- }
- if(!nextInventory.length){msg(tr('找不到可恢复的 ERP 库存资料；未更改盘点数据。'));return}
- trackerDeletionBusy=true;
- try{
-  state.pendingTracker=nextTracker;
-  state.trackerHiddenKeys=nextHidden;
-  state.trackerRecycleBin=trackerRecycleBin().filter(x=>!keys.has(trackerIdentity(x.entry)));
-  state.inventory=persistTrackerMetadata(nextInventory,nextTracker,nextHidden,state.trackerRecycleBin);
-  await saveStore();
-  // Verify persistence before presenting success (IndexedDB / localStorage).
-  const saved=await readStore();
-  const savedKeys=new Set(saved?.pendingTracker?.map(trackerIdentity)||[]);
-  if(!targets.every(r=>savedKeys.has(trackerIdentity(r))))throw Error('Restored entries were not saved to local storage');
-  msg(tr('已恢复 ')+targets.length+tr(' 笔误删追踪记录，原 ERP 和扫码资料未改变。'));
- }catch(e){
-  Object.assign(state,previous);
-  console.error(e);
-  msg(tr('恢复失败：')+(e?.message||String(e)));
- }finally{
-  trackerDeletionBusy=false;
-  selectedTrackerKeys.clear();
-  render();
- }
-}
-
 function trackerMatchMap(ledger=trackerRows(),history=state.history){
  const found=new Map(),unresolved=ledger.filter(x=>!x.foundLabel);
  const byKey=new Map(unresolved.map(x=>[trackerIdentity(x),x]));
@@ -964,10 +881,14 @@ function resolvedTracker(){
 }
 function pendingInventoryForHandoff(){
  const sums=scannedSum(),foundPreviouslyPending=trackerMatchMap();
+ const retiredOrRemoved=new Set(trackerHiddenKeys());
+ // Found flags may have come from a *prior* stage whose scan history was archived.
+ const foundInEarlierStage=new Set(resolvedTracker().filter(r=>!!r.foundLabel).map(trackerIdentity));
  return state.inventory.filter(r=>{
   const k=keyOf(r);
-  // A carried item found through a NEW ERP rack must not be carried again.
-  if(foundPreviouslyPending.has(k))return false;
+  // Never recarry a previous pending item already found or exported as Found,
+  // even when the scan counted against a different ERP rack.
+  if(retiredOrRemoved.has(k)||foundInEarlierStage.has(k)||foundPreviouslyPending.has(k))return false;
   return !(Math.abs(round3((sums.get(k)?.sum||0)-r.quantity))<=TOLERANCE&&sums.has(k));
  });
 }
@@ -997,6 +918,21 @@ function carryInventoryIntoNewReport(incoming){
   }else{map.set(key,merged.length);merged.push({...old,__currentStage:false})}
  }
  return merged;
+}
+// V1.3.62: after exporting the complete PendingTracking snapshot, retire
+// successfully found previous-location items. Keep their ERP/scans and the
+// exported proof; remaining not-found items continue to the next stage.
+async function retireExportedFoundTrackerItems(snapshot){
+ const found=snapshot.filter(r=>!!r.foundLabel);
+ if(!found.length)return 0;
+ const foundKeys=new Set(found.map(trackerIdentity));
+ const remaining=trackerRows().filter(r=>!foundKeys.has(trackerIdentity(r)));
+ const hidden=[...new Set([...trackerHiddenKeys(),...foundKeys])];
+ await saveTrackerChange(remaining,hidden,trackerRecycleBin());
+ selectedTrackerKeys.clear();
+ selectedTrackerRowKey=null;
+ render();
+ return found.length;
 }
 // Exports and on-screen Reconciliation refer to the same CURRENT stage.
 // Past pending rows are carried only for scan matching and PendingTracking.
@@ -1192,7 +1128,18 @@ async function exportExcel(){if(!state.inventory.length){msg('请先导入 ERP �
  const xlsxType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
  const workbook=new Blob([bytes],{type:xlsxType});
  revokeUrl(workbook,'TMC_Stock_Take_'+stamp()+'.xlsx');
- msg(reportLabel('已下载 Excel 文件，内含四个工作表（含未盘点追踪）。请直接用表格软件打开，不要解压。','Excel (.xlsx) downloaded with 4 worksheets, including PendingTracking. Open it in Microsoft Excel or Excel Online; do not unzip.'));
+ // The workbook contains all found entries BEFORE they are retired.
+ // Do not advance the next stock-take stage if the local/cloud save fails.
+ let retired=0;
+ try{retired=await retireExportedFoundTrackerItems(resolvedTracker());}
+ catch(saveError){
+  console.error('Exported workbook, but found-tracking retirement failed:',saveError);
+  msg(reportLabel('Excel 已发起下载，但已找到记录未能保存为已完成追踪；不会开始下一阶段。请保留下载文件，检查本机存储或云端权限后重试。',
+   'Excel download started, but found tracking items could not be retired. The next stage will not start. Keep the downloaded workbook and check local storage or cloud permissions.'));
+  return false;
+ }
+ msg(reportLabel('Excel 已发起下载，包含四份工作表；已找到的旧库存 '+retired+' 笔退出下阶段待查清单。请先确认文件成功保存。',
+  'Excel download started with 4 worksheets. '+retired+' found previous-location items were retired from future pending tracking. Verify the file was saved.'));
  return true;
  }catch(e){console.error(e);msg('Excel 导出失败：'+e.message);return false}
 }
@@ -1417,7 +1364,6 @@ function hookEvents(){addBackupButtons();$('reportFile').addEventListener('chang
  });
  $('trackerClearSelection').addEventListener('click',()=>{selectedTrackerKeys.clear();updateTrackerSelectionUI()});
  $('trackerBulkDelete').addEventListener('click',()=>{void deleteSelectedTrackerEntries()});
- $('trackerRestoreAccidental').addEventListener('click',()=>{void restoreAccidentallyDeletedTrackerEntries()});
  $('trackerRecycleToggle').addEventListener('click',()=>{
   const panel=$('trackerRecyclePanel');panel.hidden=!panel.hidden;
   $('trackerRecycleToggle').setAttribute('aria-expanded',String(!panel.hidden));
