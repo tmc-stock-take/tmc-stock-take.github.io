@@ -453,7 +453,7 @@ Summary、Reconciliation、ScanHistory（三张中英文工作表）的所有表
 - App 音量不能突破设备扬声器和系统媒体音量上限；请同时将设备媒体音量调高。
 
 
-## V1.3.76 清晰双声 / Clear Pulse
+## V1.3.77 清晰双声 / Clear Pulse
 
 - 在 V1.3.74 基础上，将成功音效由金属清脆叮声改成双段圆润电子确认音（两次短音，共约 0.22 秒）。
 - 一声较低、一声稍高，区别于原来的铃声，保留高辨识度与适当响度；不改变音量滑杆和试听操作。
@@ -461,6 +461,11 @@ Summary、Reconciliation、ScanHistory（三张中英文工作表）的所有表
 - 平板物理音量上限不受网页控制，应在实际仓库试听。
 
 
-## V1.3.76 English UI translations
+## V1.3.77 English UI translations
 - Fixed untranslated English-mode text in Reports & Stock Take Management, including export notes, stage handoff notes, and footer.
 - Chinese mode and all scan, ERP, tracking, and export logic remain unchanged.
+
+
+## V1.3.77 Sound Settings English translation
+
+Fixes the fixed Success sound name in English mode: “清晰双声 / Clear Pulse” now displays “Clear Pulse”. Chinese mode preserves its original label. Existing success audio, volume, scanner, ERP, reporting, and data persistence are unchanged.

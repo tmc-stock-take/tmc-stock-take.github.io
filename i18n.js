@@ -1,15 +1,15 @@
-/* Stock Take V1.3.76: complete English UI and messages. Imported ERP values remain unchanged. */
+/* Stock Take V1.3.77: complete English UI and messages. Imported ERP values remain unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
 let lang='zh';
 try{lang=localStorage.getItem(KEY)==='en'?'en':'zh';}catch(_){}
 const raw = [
-// V1.3.76: management and footer English-mode completeness.
+// V1.3.77: management and footer English-mode completeness.
 ['导出 Excel 会结束当前 ERP 阶段，归档本阶段扫描记录，并在 ERP 导入页面清除旧文件名称；请先备份 JSON 并确认 Excel 已成功保存。导出 CSV 仅供查看，不结束阶段.','Exporting Excel finishes the current ERP stage, archives its scan history, and removes the previous file name from the ERP Import page. Back up your JSON data and confirm that the Excel file was saved successfully. Exporting CSV is for reference only and does not end the stage.'],
 ['导出 Excel 会结束当前 ERP 阶段，归档本阶段扫描记录，并在 ERP 导入页面清除旧文件名称；请先备份 JSON 并确认 Excel 已成功保存。导出 CSV 仅供查看，不结束阶段。','Exporting Excel finishes the current ERP stage, archives its scan history, and removes the previous file name from the ERP Import page. Back up your JSON data and confirm that the Excel file was saved successfully. Exporting CSV is for reference only and does not end the stage.'],
 ['导出四份 Excel 后即结束当前阶段，旧 ERP 文件名称不再显示；未找到的物料继续保留在跨储位追踪中。','Exporting the Excel workbook with four worksheets ends the current stage and removes the previous ERP file name. Unfound items remain in Cross-Location Pending Tracking.'],
-['TMC Stock Take V1.3.76 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份','TMC Stock Take V1.3.76 · Local mode stores data only on this device; in cloud mode, ERP and scan data are stored in Supabase. Export Excel/JSON backups regularly.'],
+['TMC Stock Take V1.3.77 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份','TMC Stock Take V1.3.77 · Local mode stores data only on this device; in cloud mode, ERP and scan data are stored in Supabase. Export Excel/JSON backups regularly.'],
 ['本机模式数据不会自动同步到云端；云端模式必须联网，扫描保存失败时请重新扫描。旧版位置异常记录不会自动转为已盘点，需重新扫描或核查。','Local mode does not automatically sync with the cloud. Cloud mode requires an internet connection; rescan if a scan fails to save. Legacy location exceptions are not automatically marked as counted; rescan or verify them.'],
 ['↓ 导出 CSV','↓ Export CSV'],
 ['↻ 根据 ERP 填写 / Fill from ERP','↻ Fill from ERP'],
