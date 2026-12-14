@@ -1,15 +1,18 @@
-/* Stock Take V1.3.79: complete English UI and messages. Imported ERP values remain unchanged. */
+/* Stock Take V1.3.80: three-language UI, clean labels in each language. ERP data unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
 let lang='zh';
-try{lang=localStorage.getItem(KEY)==='en'?'en':'zh';}catch(_){}
+try{const saved=localStorage.getItem(KEY);lang=['zh','en','zh-Hant'].includes(saved)?saved:'zh';}catch(_){}
 const raw = [
-// V1.3.79: management and footer English-mode completeness.
+// V1.3.80: management and footer English-mode completeness.
+['简体中文','Simplified Chinese'],
+['繁體中文','Traditional Chinese'],
+['本机／云端同步','Local / Cloud Sync'],
 ['导出 Excel 会结束当前 ERP 阶段，归档本阶段扫描记录，并在 ERP 导入页面清除旧文件名称；请先备份 JSON 并确认 Excel 已成功保存。导出 CSV 仅供查看，不结束阶段.','Exporting Excel finishes the current ERP stage, archives its scan history, and removes the previous file name from the ERP Import page. Back up your JSON data and confirm that the Excel file was saved successfully. Exporting CSV is for reference only and does not end the stage.'],
 ['导出 Excel 会结束当前 ERP 阶段，归档本阶段扫描记录，并在 ERP 导入页面清除旧文件名称；请先备份 JSON 并确认 Excel 已成功保存。导出 CSV 仅供查看，不结束阶段。','Exporting Excel finishes the current ERP stage, archives its scan history, and removes the previous file name from the ERP Import page. Back up your JSON data and confirm that the Excel file was saved successfully. Exporting CSV is for reference only and does not end the stage.'],
 ['导出四份 Excel 后即结束当前阶段，旧 ERP 文件名称不再显示；未找到的物料继续保留在跨储位追踪中。','Exporting the Excel workbook with four worksheets ends the current stage and removes the previous ERP file name. Unfound items remain in Cross-Location Pending Tracking.'],
-['TMC Stock Take V1.3.79 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份','TMC Stock Take V1.3.79 · Local mode stores data only on this device; in cloud mode, ERP and scan data are stored in Supabase. Export Excel/JSON backups regularly.'],
+['TMC Stock Take V1.3.80 · 本机模式仅存设备；登录云端后 ERP 与扫描数据存入 Supabase · 请定期导出 Excel/JSON 备份','TMC Stock Take V1.3.80 · Local mode stores data only on this device; in cloud mode, ERP and scan data are stored in Supabase. Export Excel/JSON backups regularly.'],
 ['本机模式数据不会自动同步到云端；云端模式必须联网，扫描保存失败时请重新扫描。旧版位置异常记录不会自动转为已盘点，需重新扫描或核查。','Local mode does not automatically sync with the cloud. Cloud mode requires an internet connection; rescan if a scan fails to save. Legacy location exceptions are not automatically marked as counted; rescan or verify them.'],
 ['↓ 导出 CSV','↓ Export CSV'],
 ['↻ 根据 ERP 填写 / Fill from ERP','↻ Fill from ERP'],
@@ -489,6 +492,56 @@ const raw = [
 const dictionary = new Map(raw);
 const patterns = [...dictionary].sort((a,b)=>b[0].length-a[0].length);
 const original = new WeakMap();
+const uiGlossary={
+ 'LOCAL / CLOUD SYNC':'本机／云端同步',
+ 'PC ↔ Phone Live Sync':'电脑 ↔ 手机实时同步',
+ 'Racking (手动)':'货架（手动）',
+ 'Row (手动)':'排位（手动）',
+ 'Label No.':'标签编号',
+ 'Success sound':'成功提示音',
+ 'Beep sound':'扫码提示音',
+ 'Beep style':'音效风格',
+ 'Test result':'试听结果',
+ 'Volume':'音量',
+ 'Clear Pulse':'清晰双声',
+ 'Crisp Ding':'清脆叮声',
+ '简体中文':'简体中文',
+ '繁體中文':'繁体中文'
+};
+
+// UI strings are stored as original source strings. Only display text is normalized;
+// saved ERP descriptions, lot numbers, QR labels, exports and accounts are untouched.
+function chineseOnly(value){
+ let s=String(value??'');
+ if(uiGlossary[s])return uiGlossary[s];
+ if(!/[\u3400-\u9fff]/.test(s))return s;
+ // ① Chinese / English (technical abbreviations such as ERP/QR/Excel remain intact).
+ s=s.replace(/(\s*)\/[ \t]+[A-Za-z][A-Za-z .&()0-9\-–:，]+(?=\s*$|[，。；;]|\s*[（(]|\s*[*])/g,(whole,space)=>space);
+ // The browser permits mixed labels with a right-side Chinese translation.
+ s=s.replace(/\b(?:Email|Password|Success sound|Beep sound|Warehouse|Location)[ \t]*\/[ \t]*(?=[\u3400-\u9fff])/gi,'');
+ s=s.replace(/品名[ \t]+Description/g,'品名').replace(/料号[ \t]+Part No\.?/g,'料号').replace(/规格[ \t]+Specification/g,'规格');
+ s=s.replace(/Racking[ \t]*\(手动\)/g,'货架（手动）').replace(/Row[ \t]*\(手动\)/g,'排位（手动）');
+ // Strip parenthesized English explanations from user-facing Chinese UI labels.
+ s=s.replace(/[ \t]*\((?:multiple allowed|optional|reference only|multiple|Actual [^)]*|Manual [^)]*)\)/gi,'');
+ // Handle common bilingual strings whose English tail contains punctuation.
+ s=s.replace(/[ \t]*\/[ \t]+(?:PC ↔ Phone Live Sync|Local Mode|Crisp Ding|Clear Pulse|Fill from ERP|Start Scanning|Actual Stock Location|Actual Racking No\.|Back to Scan)(?=\s|$)/gi,'');
+ return s.replace(/[ \t]{2,}/g,' ');
+}
+function toTraditional(value){
+ let s=chineseOnly(value);
+ const data=window.TMCTraditional||{characters:{},phrases:{}};
+ const phrases=Object.entries(data.phrases).sort((a,b)=>b[0].length-a[0].length);
+ // Preserve phrase conversions ahead of the per-character fallback.
+ const tokens=[];
+ for(const [from,to] of phrases){
+  if(!s.includes(from))continue;
+  s=s.split(from).join('\uE000'+tokens.push(to)+'\uE001');
+ }
+ s=Array.from(s,c=>data.characters[c]||c).join('');
+ return s.replace(/\uE000(\d+)\uE001/g,(_,n)=>tokens[Number(n)-1]||'');
+}
+function localize(value){return lang==='en'?translate(value):lang==='zh-Hant'?toTraditional(value):chineseOnly(value);}
+
 function translate(value){
  const s=String(value??'');if(lang!=='en'||!/[\u3400-\u9fff]/.test(s))return s;
  const exact=dictionary.get(s);if(exact!==undefined)return exact;
@@ -498,7 +551,7 @@ function translate(value){
  return patterns.reduce((acc,[from,to])=>acc.includes(from)?acc.split(from).join(to):acc,s);
 }
 function apply(){
- document.documentElement.lang=lang==='en'?'en':'zh-Hans';
+ document.documentElement.lang=lang==='en'?'en':lang==='zh-Hant'?'zh-Hant':'zh-Hans';
  const select=document.getElementById('languageSelect');if(select&&select.value!==lang)select.value=lang;
  const root=document.body;if(!root)return;
  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{
@@ -509,13 +562,13 @@ function apply(){
  });
  let node;while((node=walker.nextNode())){
   let prev=original.get(node);let source=prev&&node.nodeValue===prev.last?prev.source:node.nodeValue;
-  const display=lang==='en'?translate(source):source;
+  const display=localize(source);
   if(node.nodeValue!==display)node.nodeValue=display;
   original.set(node,{source,last:display});
  }
  for(const el of root.querySelectorAll('[placeholder],[aria-label],[title]')){
   for(const attr of ['placeholder','aria-label','title']){
-   if(!el.hasAttribute(attr))continue;let now=el.getAttribute(attr),id='a:'+attr,prev=el.__i18nCache?.[id],source=prev&&prev.last===now?prev.source:now,display=lang==='en'?translate(source):source;
+   if(!el.hasAttribute(attr))continue;let now=el.getAttribute(attr),id='a:'+attr,prev=el.__i18nCache?.[id],source=prev&&prev.last===now?prev.source:now,display=localize(source);
    if(now!==display)el.setAttribute(attr,display);
    if(!el.__i18nCache)el.__i18nCache={};el.__i18nCache[id]={source,last:display};
   }
@@ -523,9 +576,9 @@ function apply(){
 }
 let scheduled=false;
 function schedule(){if(scheduled)return;scheduled=true;Promise.resolve().then(()=>{scheduled=false;apply()})}
-function setLanguage(next){lang=next==='en'?'en':'zh';try{localStorage.setItem(KEY,lang)}catch(_){};
+function setLanguage(next){lang=['en','zh','zh-Hant'].includes(next)?next:'zh';try{localStorage.setItem(KEY,lang)}catch(_){};
  apply();if(typeof window.StockTakeRender==='function')window.StockTakeRender();}
-window.StockTakeI18n={translate,apply,setLanguage,get language(){return lang}};
+window.StockTakeI18n={translate,localize,apply,setLanguage,get language(){return lang}};
 const sel=document.getElementById('languageSelect');if(sel){sel.value=lang;sel.addEventListener('change',()=>setLanguage(sel.value))}
 apply();
 const observer=new MutationObserver(schedule);observer.observe(document.body,{subtree:true,childList:true,characterData:true});

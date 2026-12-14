@@ -1019,7 +1019,7 @@ function csvTextId(value){const s=String(value??'');return /^\d{10,}$/.test(s)?'
 // V1.3.31: build operational reports in the currently selected UI language.
 // ERP-owned product descriptions, specs, numbers and scanned QR values are never translated.
 function reportEnglish(){return window.StockTakeI18n?.language==='en'}
-function reportLabel(zh,en){return reportEnglish()?en:zh}
+function reportLabel(zh,en){return reportEnglish()?en:(window.StockTakeI18n?.localize?.(zh)||zh)}
 function reportState(key){
  const states={
   done:['完成','Complete'],pending:['未盘点','Not Counted'],short:['数量不足','Short Quantity'],over:['数量超出','Excess Quantity'],
