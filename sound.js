@@ -1,4 +1,4 @@
-/* TMC Stock Take V1.3.71 — crisp ding success sound; offline Web Audio, no sound files. */
+/* TMC Stock Take V1.3.75 — clear two-pulse confirmation sound; offline Web Audio, no sound files. */
 (()=>{'use strict';
  const KEY_ON='tmc_stocktake_beep_enabled_v132';
  const KEY_STYLE='tmc_stocktake_beep_style_v135';
@@ -30,13 +30,46 @@
    gain.gain.exponentialRampToValueAtTime(.0001,time+length);
    osc.connect(gain);gain.connect(c.destination);osc.start(time);osc.stop(time+length+.015);
  }
+ // New: Clear Pulse — two compact, pleasant scan-confirmation notes.
+ // Different pitch contour and no metallic 2.1/3.15 kHz overtones: not a louder Crisp Ding.
+ function clearPulse(c,time){
+   const bus=c.createGain();
+   const limiter=c.createDynamicsCompressor();
+   limiter.threshold.setValueAtTime(-8,time);
+   limiter.knee.setValueAtTime(8,time);
+   limiter.ratio.setValueAtTime(8,time);
+   limiter.attack.setValueAtTime(.003,time);
+   limiter.release.setValueAtTime(.08,time);
+   bus.gain.value=volume/100;
+   bus.connect(limiter);limiter.connect(c.destination);
+   const pulses=[
+     {offset:0,hz:760,end:830,duration:.085,peak:.65},
+     {offset:.095,hz:1020,end:1120,duration:.12,peak:.72}
+   ];
+   pulses.forEach(pulse=>{
+     const start=time+pulse.offset;
+     const osc=c.createOscillator(),env=c.createGain();
+     osc.type='sine';
+     osc.frequency.setValueAtTime(pulse.hz,start);
+     osc.frequency.exponentialRampToValueAtTime(pulse.end,start+pulse.duration);
+     env.gain.setValueAtTime(.0001,start);
+     env.gain.linearRampToValueAtTime(pulse.peak,start+.009);
+     env.gain.setValueAtTime(pulse.peak*.72,start+pulse.duration*.46);
+     env.gain.exponentialRampToValueAtTime(.0001,start+pulse.duration);
+     osc.connect(env);env.connect(bus);
+     osc.start(start);osc.stop(start+pulse.duration+.015);
+     osc.onended=()=>{try{osc.disconnect();env.disconnect()}catch(_){}};
+   });
+   // Disconnect Web Audio nodes after playback without timers or audio file downloads.
+   const cleanup=c.createOscillator(),silent=c.createGain();
+   silent.gain.value=0;cleanup.connect(silent);silent.connect(c.destination);
+   cleanup.start(time+.23);cleanup.stop(time+.24);
+   cleanup.onended=()=>{try{cleanup.disconnect();silent.disconnect();bus.disconnect();limiter.disconnect()}catch(_){}};
+ }
  function schedule(c,type){const t=c.currentTime+.012;
    if(type==='success'){
-     // Crisp Ding is the only success tone; saved preferences from older versions are ignored.
-     // A short, clear confirmation with a natural fading metallic overtone.
-     tone(c,t,880,.205,.19,'sine',880);
-     tone(c,t+.002,1760,.108,.062,'sine',1760);
-     tone(c,t+.003,2640,.052,.018,'sine',2640);
+     // One fixed Clear Pulse confirmation; no alternate success sounds.
+     clearPulse(c,t);
    }else if(type==='warning'){
      tone(c,t,820,.085,.20,style==='soft'?'sine':'triangle');
      tone(c,t+.14,1000,.105,.21,style==='soft'?'sine':'triangle');
@@ -71,6 +104,6 @@
    document.addEventListener('pointerdown',()=>{if(enabled)unlock()},{once:true,passive:true});
    document.addEventListener('keydown',()=>{if(enabled)unlock()},{once:true,passive:true});
  }
- window.StockTakeSound={play,unlock,setEnabled,setStyle,setVolume,get successSound(){return 'crispding'},get enabled(){return enabled},get style(){return style},get volume(){return volume}};
+ window.StockTakeSound={play,unlock,setEnabled,setStyle,setVolume,get successSound(){return 'clearpulse'},get enabled(){return enabled},get style(){return style},get volume(){return volume}};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wire);else wire();
 })();
