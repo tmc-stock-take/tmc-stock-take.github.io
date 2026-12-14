@@ -1,4 +1,4 @@
-/* Stock Take V1.3.80: three-language UI, clean labels in each language. ERP data unchanged. */
+/* Stock Take V1.3.81: three-language UI, clean labels in each language. ERP data unchanged. */
 (function(){
 'use strict';
 const KEY='tmc_stock_take_ui_lang_v1';
@@ -493,6 +493,35 @@ const dictionary = new Map(raw);
 const patterns = [...dictionary].sort((a,b)=>b[0].length-a[0].length);
 const original = new WeakMap();
 const uiGlossary={
+ 'Unique inventory lines':'独立库存项目数',
+ 'Single-label quantity matched':'单张标签数量匹配',
+ 'No exact one-label match yet':'尚无单张标签完全匹配',
+ 'Mismatch scans / location variances':'数量不符或储位差异',
+ 'Counted labels · Includes location variances':'已盘点标签数（包含储位差异）',
+ 'Actual Warehouse':'实际仓库',
+ 'Actual Location':'实际储位',
+ '↔ 快速切换 Racking / Row':'↔ 快速切换货架／排位',
+ '同一个 Warehouse / Location 下换货架或排位，不需要返回 ERP 导入':'同一仓库／储位内切换货架或排位，无需返回 ERP 导入',
+ 'Racking（手动备注）':'货架（手动备注）',
+ 'Row（手动备注）':'排位（手动备注）',
+ '手动 Racking / Manual Racking（可选）':'手动货架（可选）',
+ '手动 Row / Manual Row（可选）':'手动排位（可选）',
+ '✓ 确认切换 / Confirm Switch':'✓ 确认切换',
+ '↻ 根据 ERP 填写 / Fill from ERP':'↻ 根据 ERP 填写',
+ '扫描净重位数 / QR weight decimals':'扫码净重小数位数',
+ '手动输入 / 2D Scanner Input':'手动输入／二维扫描枪输入',
+ 'Scan to identify material; compare ERP × Actual location':'扫描物料并比对 ERP 和实际储位',
+ 'Reference only · Affects future scans, not previous records or ERP matching.':'仅供参考；仅影响后续扫描，不影响历史记录或 ERP 匹配。',
+ 'Reference only. Not used in matching or stock quantity calculations.':'仅供参考，不用于库存核对或数量计算。',
+ 'Enter several actual locations separated by commas, semicolons or new lines. A label’s weight counts once.':'多个实际储位可以用逗号、分号或换行分隔，每张标签重量只计一次。',
+ 'Import ERP Inventory Report':'导入 ERP 库存报表',
+ 'Supabase Project URL':'Supabase 项目网址',
+ 'Publishable / anon key (public)':'公开访问密钥',
+ 'Racking':'货架',
+ 'Row':'排位',
+ 'Warehouse / Location':'仓库／储位',
+ 'Racking / Row':'货架／排位',
+ '2D Scanner Input':'二维扫描枪输入',
  'LOCAL / CLOUD SYNC':'本机／云端同步',
  'PC ↔ Phone Live Sync':'电脑 ↔ 手机实时同步',
  'Racking (手动)':'货架（手动）',
@@ -521,6 +550,11 @@ function chineseOnly(value){
  s=s.replace(/\b(?:Email|Password|Success sound|Beep sound|Warehouse|Location)[ \t]*\/[ \t]*(?=[\u3400-\u9fff])/gi,'');
  s=s.replace(/品名[ \t]+Description/g,'品名').replace(/料号[ \t]+Part No\.?/g,'料号').replace(/规格[ \t]+Specification/g,'规格');
  s=s.replace(/Racking[ \t]*\(手动\)/g,'货架（手动）').replace(/Row[ \t]*\(手动\)/g,'排位（手动）');
+ // Convert display-only English warehouse terminology; retain technical identifiers.
+ s=s.replace(/\bActual Warehouse\b/g,'实际仓库').replace(/\bActual Location\b/g,'实际储位');
+ s=s.replace(/\bRacking\s*\/\s*Row\b/g,'货架／排位');
+ s=s.replace(/\bWarehouse\s*\/\s*Location\b/g,'仓库／储位');
+ s=s.replace(/\bRacking\b/g,'货架').replace(/\bRow\b/g,'排位');
  // Strip parenthesized English explanations from user-facing Chinese UI labels.
  s=s.replace(/[ \t]*\((?:multiple allowed|optional|reference only|multiple|Actual [^)]*|Manual [^)]*)\)/gi,'');
  // Handle common bilingual strings whose English tail contains punctuation.
