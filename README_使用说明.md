@@ -469,3 +469,14 @@ Summary、Reconciliation、ScanHistory（三张中英文工作表）的所有表
 ## V1.3.77 Sound Settings English translation
 
 Fixes the fixed Success sound name in English mode: “清晰双声 / Clear Pulse” now displays “Clear Pulse”. Chinese mode preserves its original label. Existing success audio, volume, scanner, ERP, reporting, and data persistence are unchanged.
+
+
+## V1.3.79 English mode Clear Pulse fix
+English mode now translates the fixed Success sound name '清晰双声 / Clear Pulse' to 'Clear Pulse'. Chinese mode keeps the bilingual label. This changes only the text translation, not the sound, inventory or reports.
+
+
+## V1.3.79 成功提示音名称语言显示
+
+- 中文模式的成功提示音名称仅显示「清晰双声」。
+- English 模式的成功提示音名称显示「Clear Pulse」。
+- 仅调整显示文字，音效及其他盘点功能保持不变。
